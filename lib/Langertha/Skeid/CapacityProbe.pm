@@ -3,7 +3,9 @@ our $VERSION = '0.006';
 # ABSTRACT: Background probes that report what a node's real capacity is
 use Moo;
 use Carp qw(croak);
-use Scalar::Util qw(blessed weaken);
+use Module::Runtime qw(use_module);
+use Mojo::IOLoop;
+use Scalar::Util qw(weaken);
 use namespace::clean;
 
 =head1 DESCRIPTION
@@ -162,7 +164,6 @@ wait an interval for a reading. Safe to call twice.
 sub start {
   my ($self) = @_;
   return $self->_timer if $self->_timer;
-  require Mojo::IOLoop;
   $self->_set_is_stopped(0);
 
   my $every = $self->poll_interval_seconds;
@@ -208,7 +209,6 @@ sub stop {
   my ($self) = @_;
   $self->_set_is_stopped(1);
   if (my $id = $self->_timer) {
-    require Mojo::IOLoop;
     eval { Mojo::IOLoop->remove($id) };
     $self->_clear_timer;
   }
@@ -280,9 +280,10 @@ sub for_node {
     # A class name out of a config file is loaded by name, so keep it looking like one.
     croak "invalid capacity probe class '$custom_class'"
       unless $custom_class =~ /\A[A-Za-z_][A-Za-z0-9_]*(?:::[A-Za-z_][A-Za-z0-9_]*)*\z/;
-    my $path = $custom_class . '.pm';
-    $path =~ s{::}{/}g;
-    require $path;
+    unless (eval { use_module($custom_class); 1 }) {
+      (my $err = $@) =~ s/\s+at \S+ line \d+\.?\s*\z//s;
+      croak "cannot load capacity probe class '$custom_class': $err";
+    }
     return $custom_class->new(%args);
   }
 

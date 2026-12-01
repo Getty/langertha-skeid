@@ -3,7 +3,7 @@ use strict;
 use warnings;
 use Test::More;
 use Test::Mojo;
-use JSON::MaybeXS qw(decode_json);
+use Langertha::Manifest;
 use Langertha::Skeid;
 use Langertha::Skeid::Proxy;
 
@@ -11,10 +11,7 @@ use Langertha::Skeid::Proxy;
 # /.well-known/langertha.json tells a client which models it may use and how to reach them. The
 # property that matters is who gets told what: a key sees exactly the models its own keys:
 # entry grants, never another key's richer catalog, never anything unless the operator opted
-# in, and never an internal node URL or upstream key. Core's Langertha::Manifest is newer than
-# the Langertha 0.503 this dist requires, so the route has to degrade to 404 without it.
-
-my $HAS_MANIFEST = eval { require Langertha::Manifest; require Langertha::Manifest::Builder; 1 };
+# in, and never an internal node URL or upstream key.
 
 my $ALICE_KEY = 'sk-alice-secret';
 my $BOB_KEY   = 'sk-bob-secret';
@@ -65,18 +62,6 @@ my %ENABLED = (enabled => 1, public_url => 'https://llm.example.com/', provider_
   ($t) = app_for(base_config(%ENABLED, enabled => 0));
   $t->get_ok('/.well-known/langertha.json' => { Authorization => "Bearer $ALICE_KEY" })
     ->status_is(404, 'enabled: false publishes nothing');
-}
-
-unless ($HAS_MANIFEST) {
-  my ($t) = do {
-    local $SIG{__WARN__} = sub { };
-    app_for(base_config(%ENABLED));
-  };
-  $t->get_ok('/.well-known/langertha.json' => { Authorization => "Bearer $ALICE_KEY" })
-    ->status_is(404, 'enabled on a Langertha without Langertha::Manifest answers 404')
-    ->json_is('/error/type' => 'not_found');
-  done_testing;
-  exit;
 }
 
 # --- who gets what ---
@@ -207,30 +192,23 @@ unless ($HAS_MANIFEST) {
 
 # --- image_input: every face carries images upstream (skeid #42) ---
 # The Anthropic and Ollama translators turn image blocks / message.images into OpenAI image_url
-# parts, so a vision claim holds on all three faces. Whether image_input may be claimed at all
-# is the installed core's call (Builder->model_capabilities, core k266), not a list in Skeid.
+# parts, so a vision claim holds on all three faces. That image_input may be claimed at all is
+# core's call (Builder->model_capabilities, core k266), not a list in Skeid.
 {
-  my $core_knows = grep { $_ eq 'image_input' } Langertha::Manifest::Builder->model_capabilities;
   my $cfg = base_config(%ENABLED, capabilities => { 'house-model' => { image_input => 1 } });
-  if ($core_knows) {
-    my ($t) = app_for($cfg);
-    $t->get_ok('/.well-known/langertha.json' => { Authorization => "Bearer $ALICE_KEY" })->status_is(200);
-    my $manifest = Langertha::Manifest->from_json($t->tx->res->body);
-    my (%house, %qwen);
-    for my $entry (@{$manifest->models}) {
-      $house{$entry->endpoint_ref} = $entry->capabilities if $entry->id eq 'house-model';
-      $qwen{$entry->endpoint_ref}  = $entry->capabilities if $entry->id eq 'qwen3-32b';
-    }
-    is_deeply([sort keys %house], [qw(anthropic ollama openai)], 'house-model on every face');
-    ok($house{$_}{image_input}, "$_ face publishes image_input for the model it is declared on")
-      for qw(openai anthropic ollama);
-    ok(!$qwen{$_}{image_input}, "$_ face does not publish it for a model without the claim")
-      for qw(openai anthropic ollama);
-  } else {
-    ok(!eval { Langertha::Skeid->new(config_loader => sub { $cfg }); 1 },
-      'a core without image_input in its allowlist refuses the claim at load');
-    like($@, qr/image_input.*not a model capability/, 'named in the error');
+  my ($t) = app_for($cfg);
+  $t->get_ok('/.well-known/langertha.json' => { Authorization => "Bearer $ALICE_KEY" })->status_is(200);
+  my $manifest = Langertha::Manifest->from_json($t->tx->res->body);
+  my (%house, %qwen);
+  for my $entry (@{$manifest->models}) {
+    $house{$entry->endpoint_ref} = $entry->capabilities if $entry->id eq 'house-model';
+    $qwen{$entry->endpoint_ref}  = $entry->capabilities if $entry->id eq 'qwen3-32b';
   }
+  is_deeply([sort keys %house], [qw(anthropic ollama openai)], 'house-model on every face');
+  ok($house{$_}{image_input}, "$_ face publishes image_input for the model it is declared on")
+    for qw(openai anthropic ollama);
+  ok(!$qwen{$_}{image_input}, "$_ face does not publish it for a model without the claim")
+    for qw(openai anthropic ollama);
 }
 
 # --- the public route never reloads the config ---

@@ -4,13 +4,13 @@ use warnings;
 use utf8;
 use Test::More;
 use Test::Mojo;
-use Mojolicious;
 use Mojo::IOLoop;
 use Mojo::IOLoop::Server;
 use Digest::SHA qw( sha1_hex );
 use Encode ();
 use File::Temp qw( tempdir );
 use FindBin;
+use lib "$FindBin::Bin/lib";
 use JSON::MaybeXS qw( decode_json encode_json );
 use MIME::Base64 qw( encode_base64 );
 use Path::Tiny qw( path );
@@ -20,6 +20,7 @@ use Test::File::ShareDir -share => {
 use Langertha::Skeid;
 use Langertha::Skeid::Protocol::Documents;
 use Langertha::Skeid::Proxy;
+use Test::Skeid::Util qw( settle run_until );
 
 # The documents face (skeid k94, ADR 0028): docling-serve's own POST /v1/convert/file and
 # /v1/convert/source, relayed -- not translated -- behind the client gate, routed over the nodes
@@ -69,26 +70,6 @@ sub docling_json {
     },
     status => 'success', processing_time => 1.25, errors => [],
   });
-}
-
-sub settle {
-  Mojo::IOLoop->timer(($_[0] // 0.05) => sub { Mojo::IOLoop->stop });
-  Mojo::IOLoop->start;
-}
-
-sub run_until {
-  my ($cond, $max) = @_;
-  return 1 if $cond->();
-  my $met = 0;
-  my $guard = Mojo::IOLoop->timer(($max // 3) => sub { Mojo::IOLoop->stop });
-  my $poll = Mojo::IOLoop->recurring(0.005 => sub {
-    return unless $cond->();
-    $met = 1;
-    Mojo::IOLoop->stop;
-  });
-  Mojo::IOLoop->start;
-  Mojo::IOLoop->remove($_) for $guard, $poll;
-  return $met;
 }
 
 # The fake docling node. It records what arrived -- headers, parts, the JSON body as bytes.

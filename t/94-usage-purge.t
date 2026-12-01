@@ -6,6 +6,7 @@ use Test::Mojo;
 use File::Temp qw(tempdir);
 use FindBin;
 use JSON::MaybeXS qw(decode_json);
+use POSIX ();
 use Langertha::Skeid;
 use Langertha::Skeid::Proxy;
 use Langertha::Skeid::UsageStore;
@@ -94,6 +95,16 @@ for my $store (
   my $skeid = Langertha::Skeid->new(usage_store => { backend => 'jsonlog', log_path => "$dir/r.jsonl", retention_days => 30 });
   my $before = $skeid->usage_retention_before;
   like $before, qr/\A\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ\z/, 'retention_days gives a cut-off';
+  cmp_ok $before, 'le', Langertha::Skeid::Protocol::iso8601(time - 30 * 86400), 'thirty days back';
+  cmp_ok $before, 'ge', Langertha::Skeid::Protocol::iso8601(time - 30 * 86400 - 60), 'and not further';
+  {
+    # In a zone that is not UTC, so a stamp built from local time would not pass as one.
+    local $ENV{TZ} = 'Asia/Tokyo';
+    POSIX::tzset();
+    is Langertha::Skeid::Protocol::iso8601(86399.9), '1970-01-01T23:59:59Z',
+      'the stamp is UTC and whole seconds: a fraction is cut off';
+  }
+  POSIX::tzset();
   is(Langertha::Skeid->new->usage_retention_before, undef, 'no retention, no cut-off');
   ok !eval { Langertha::Skeid->new(usage_store => { backend => 'jsonlog', log_path => "$dir/r.jsonl", retention_days => 0 }); 1 },
     'retention_days 0 fails the load';

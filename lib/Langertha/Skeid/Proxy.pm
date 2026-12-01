@@ -12,6 +12,7 @@ use Scalar::Util qw(blessed weaken);
 use Mojo::Util qw(decode encode);
 use Langertha::Skeid;
 use Langertha::Skeid::CapacityProbe;
+use Langertha::Skeid::KeyBroker::OpenBao;
 use Langertha::Skeid::OpenAPI;
 use Langertha::Skeid::Registry;
 use Langertha::Skeid::SwaggerUI;
@@ -567,14 +568,12 @@ sub build_app {
     # not start without keys, and must not quietly use AppRole values someone also left set.
     die "OPENBAO_TOKEN_FILE and OPENBAO_ROLE_ID/OPENBAO_SECRET_ID are both set; set one\n"
       if $ENV{OPENBAO_ROLE_ID} || $ENV{OPENBAO_SECRET_ID};
-    require Langertha::Skeid::KeyBroker::OpenBao;
     push @skeid_opts, key_broker => Langertha::Skeid::KeyBroker::OpenBao->new(
       addr       => $ENV{OPENBAO_ADDR} // 'http://127.0.0.1:8200',
       token_file => $ENV{OPENBAO_TOKEN_FILE},
     );
   } elsif ($ENV{OPENBAO_ROLE_ID} && $ENV{OPENBAO_SECRET_ID}) {
     eval {
-      require Langertha::Skeid::KeyBroker::OpenBao;
       push @skeid_opts, key_broker => Langertha::Skeid::KeyBroker::OpenBao->new(
         addr      => $ENV{OPENBAO_ADDR} // 'http://127.0.0.1:8200',
         role_id   => $ENV{OPENBAO_ROLE_ID},
@@ -1305,10 +1304,9 @@ sub _manifest_cache_headers {
 }
 
 # The config is reloaded by the client gate before this runs (see _authorize_client), throttled
-# by config_reload_interval and a no-op when nothing changed. 404 when nothing is published
-# (disabled, or a Langertha without Langertha::Manifest), 401 without a key (ADR 0015: no
-# anonymous manifest, not even a minimal one), 403 for a key without a manifest: grant, else the
-# manifest built for that key id.
+# by config_reload_interval and a no-op when nothing changed. 404 when the manifest is disabled,
+# 401 without a key (ADR 0015: no anonymous manifest, not even a minimal one), 403 for a key
+# without a manifest: grant, else the manifest built for that key id.
 sub _handle_manifest {
   my ($c) = @_;
   my $skeid = $c->skeid;
@@ -3945,7 +3943,8 @@ sub _usage_sink_name {
 # same fault-tolerance the other token reads here have. This reads a count off a response Skeid
 # already holds -- every upstream answers in the OpenAI dialect (ADR 0001) -- it does not
 # translate a client format. Both paths prefer the count metrics.normalize reads through
-# Langertha::Usage and prices (skeid #28, #41); this is the fallback on Langertha 0.503.
+# Langertha::Usage and prices (skeid #28, #41); this is the fallback for the spellings
+# Langertha::Usage does not read, such as the flat `cached`.
 sub _cached_tokens {
   my ($usage) = @_;
   return 0 unless ref($usage) eq 'HASH';
@@ -3976,9 +3975,9 @@ sub _priced_metrics {
   };
   $metrics = {} unless ref($metrics) eq 'HASH';
   # metrics.normalize reports the prompt-cache counts off Langertha::Usage, from every wire
-  # spelling it knows (skeid #28). Langertha 0.503's Usage has no such counts, so there they are
-  # pulled straight off the raw upstream usage and carried flat, the way input/output survive
-  # as metrics->{*_tokens} (k27).
+  # spelling it knows (skeid #28). A count it did not report -- a spelling Langertha::Usage
+  # does not read -- is pulled straight off the raw upstream usage and carried flat, the way
+  # input/output survive as metrics->{*_tokens} (k27).
   if (!defined $metrics->{cached_tokens}) {
     my $cached = _cached_tokens($payload->{usage});
     $metrics->{cached_tokens} = $cached if $cached;
@@ -4017,10 +4016,11 @@ sub _merge_usage {
   return \%merged;
 }
 
-# The prompt-cache write count off a raw upstream usage hash, for a Langertha that cannot read it
-# itself (0.503): OpenAI Chat nests it under prompt_tokens_details.cache_write_tokens, an
-# Anthropic-shaped block carries cache_creation_input_tokens. Missing -> 0. A count, never priced
-# here -- pricing is Langertha::Pricing's (skeid #41).
+# The prompt-cache write count off a raw upstream usage hash, the fallback for a spelling
+# Langertha::Usage does not read (a flat cache_write_tokens): OpenAI Chat nests it under
+# prompt_tokens_details.cache_write_tokens, an Anthropic-shaped block carries
+# cache_creation_input_tokens. Missing -> 0. A count, never priced here -- pricing is
+# Langertha::Pricing's (skeid #41).
 sub _cache_write_tokens {
   my ($usage) = @_;
   return 0 unless ref($usage) eq 'HASH';

@@ -2,8 +2,6 @@ package Langertha::Skeid::UsageStore::JsonLog;
 our $VERSION = '0.006';
 # ABSTRACT: Append-only JSON usage store - one file per event, or one line per event
 use Moo;
-use strict;
-use warnings;
 use POSIX qw(strftime);
 use IO::Handle;
 use Fcntl qw(O_WRONLY O_CREAT O_EXCL LOCK_EX);
@@ -15,6 +13,7 @@ use File::Path qw(make_path);
 use File::Spec;
 use JSON::MaybeXS qw(encode_json decode_json);
 use Langertha::Skeid::UsageStore;
+use namespace::clean;
 
 =head1 DESCRIPTION
 
@@ -118,6 +117,10 @@ sub _new_process_nonce {
   return substr(sha256_hex(join("\0", @entropy)), 0, $PROCESS_NONCE_BYTES * 2);
 }
 
+# The clock of an event id, as a sub of its own: POSIX::strftime is swept from this package by
+# namespace::clean, so a test that freezes the time replaces this one.
+sub _event_time_stamp { strftime('%Y%m%d-%H%M%S', gmtime()) }
+
 sub _event_id {
   my $pid = $$;
   if (!defined($EVENT_ID_STATE{pid}) || $EVENT_ID_STATE{pid} != $pid) {
@@ -128,7 +131,7 @@ sub _event_id {
     );
   }
   my $sequence = ++$EVENT_ID_STATE{sequence};
-  my $ts = strftime('%Y%m%d-%H%M%S', gmtime());
+  my $ts = _event_time_stamp();
   return sprintf('%s-%d-%s-%010d', $ts, $pid, $EVENT_ID_STATE{nonce}, $sequence);
 }
 

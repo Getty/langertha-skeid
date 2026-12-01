@@ -42,7 +42,20 @@ Current UTC time as C<YYYY-MM-DDTHH:MM:SSZ>.
 =cut
 
 sub iso8601_now {
-  return strftime('%Y-%m-%dT%H:%M:%SZ', gmtime());
+  return iso8601(time);
+}
+
+=func iso8601
+
+  my $at = Langertha::Skeid::Protocol::iso8601($epoch);   # '2026-09-29T16:54:00Z'
+
+An epoch as UTC C<YYYY-MM-DDTHH:MM:SSZ>, whole seconds: a fraction is cut off, not rounded.
+
+=cut
+
+sub iso8601 {
+  my ($epoch) = @_;
+  return strftime('%Y-%m-%dT%H:%M:%SZ', gmtime($epoch));
 }
 
 =func encode_json_safe

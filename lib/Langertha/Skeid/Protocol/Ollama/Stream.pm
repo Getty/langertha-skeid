@@ -5,6 +5,7 @@ use strict;
 use warnings;
 use Langertha::Skeid::Protocol;
 use Langertha::Skeid::Protocol::Ollama;
+use Langertha::Engine::OpenAIBase;
 
 =head1 DESCRIPTION
 
@@ -76,7 +77,6 @@ sub _line {
 # translator below still owns a separate tool_stream_state HashRef.
 my $OPENAI_STREAM_PARSER;
 sub _openai_stream_parser {
-  require Langertha::Engine::OpenAIBase;
   return $OPENAI_STREAM_PARSER ||= Langertha::Engine::OpenAIBase->new(
     url => 'http://skeid.invalid',
   );

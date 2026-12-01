@@ -2,7 +2,6 @@
 use strict;
 use warnings;
 use Test::More;
-use Test::Mojo;
 use Mojolicious;
 use Mojo::IOLoop;
 use Mojo::Server::Daemon;

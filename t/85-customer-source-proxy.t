@@ -2,11 +2,14 @@
 use strict;
 use warnings;
 use Test::More;
+use FindBin;
+use lib "$FindBin::Bin/lib";
 use Test::Mojo;
 use Mojo::IOLoop;
 use Time::HiRes ();
 use Langertha::Skeid;
 use Langertha::Skeid::Proxy;
+use Test::Skeid::Util qw( wait_until );
 
 # Customer keys from a database view, seen from the client routes (ADR 0026). A source key is let
 # in; removing its row makes the next request after the refresh a 401 in every dialect; changing
@@ -38,15 +41,6 @@ my $MESSAGES  = [{ role => 'user', content => 'hi' }];
     Mojo::IOLoop->timer(0.001 => sub { $cb->(undef, $rows) });
     return;
   }
-}
-
-sub wait_until {
-  my ($cond, $max) = @_;
-  my $end  = Time::HiRes::time() + ($max // 3);
-  my $tick = Mojo::IOLoop->recurring(0.005 => sub { });
-  Mojo::IOLoop->one_tick until $cond->() || Time::HiRes::time() > $end;
-  Mojo::IOLoop->remove($tick);
-  return $cond->() ? 1 : 0;
 }
 
 sub proxy {

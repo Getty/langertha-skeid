@@ -113,3 +113,14 @@ arise: a config file costs a `stat` per request and is loaded only when its mtim
 `config_loader` runs at most once per `config_reload_interval`, an unchanged result is a no-op,
 and the node probes restart only when the inventory changed. An anonymous GET cannot make the
 loader or the probes run per request.
+
+## Update (skeid k145, 2026-12-01): the released Langertha 0.503 has the manifest
+
+"Core's manifest is newer than the released Langertha (0.503)" described the core installed
+when this ADR was written. The released Langertha 0.503 -- the version the cpanfile pins -- ships
+`Langertha::Manifest` and `Langertha::Manifest::Builder`, `image_input` among its model
+capabilities (core tag `0.503`). The runtime gate (`eval require`) is removed:
+`Langertha::Manifest::Builder` is loaded with the module, and there is no "enabled, but no
+`Langertha::Manifest`" state any more. The route answers 404 only when the manifest is disabled.
+`manifest_available` stays as a public attribute; it is true once an enabled manifest was built
+at config load, which is now the same moment `manifest_enabled` turns true.

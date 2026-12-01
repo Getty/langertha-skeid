@@ -377,6 +377,27 @@ sub _ask {
   $skeid->trust_key_id_header(0);
 }
 
+{
+  # What turns it on, from the environment and from the config: 1, true, yes, on -- nothing else.
+  # A space around the word is something else; one trailing newline (a value read from a file)
+  # is not.
+  for my $case (['1', 1], ['true', 1], ['YES', 1], ['on', 1], ['0', 0], ['false', 0], ['', 0], ['2', 0],
+                [' 1', 0], ["true\n", 1]) {
+    my ($value, $expected) = @$case;
+    (my $shown = $value) =~ s/\n/\\n/g;
+    {
+      local $ENV{SKEID_TRUST_KEY_ID_HEADER} = $value;
+      is(Langertha::Skeid->new->trust_key_id_header, $expected,
+        "SKEID_TRUST_KEY_ID_HEADER '$shown' reads as $expected");
+    }
+    local $ENV{SKEID_TRUST_KEY_ID_HEADER};
+    my $configured = Langertha::Skeid->new(
+      config_loader => sub { { routing => { trust_key_id_header => $value } } },
+    );
+    is($configured->trust_key_id_header, $expected, "routing.trust_key_id_header '$shown' reads as $expected");
+  }
+}
+
 is($skeid->node_metrics('local-1')->{inflight}, 0, 'no admission leaked across all of the above');
 is($skeid->node_metrics('cloud-1')->{inflight}, 0, 'on either node');
 

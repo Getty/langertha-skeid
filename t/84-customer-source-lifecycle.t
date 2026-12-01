@@ -2,9 +2,12 @@
 use strict;
 use warnings;
 use Test::More;
+use FindBin;
+use lib "$FindBin::Bin/lib";
 use Mojo::IOLoop;
 use Time::HiRes ();
 use Langertha::Skeid;
+use Test::Skeid::Util qw( wait_until );
 
 # The customer source's fetcher on the event loop (ADR 0026): the poll, the reload a changed
 # snapshot triggers and the no-op an unchanged one is, keep-last-good with back-off, max_stale_s,
@@ -39,15 +42,6 @@ my $FILE = id_of('sk-file-only');
   sub on_notify { $_[0]{notify} = $_[1] }
   sub notify { $_[0]{notify}->() }
   sub release { $_[0]{released}++ }
-}
-
-sub wait_until {
-  my ($cond, $max) = @_;
-  my $end  = Time::HiRes::time() + ($max // 3);
-  my $tick = Mojo::IOLoop->recurring(0.005 => sub { });
-  Mojo::IOLoop->one_tick until $cond->() || Time::HiRes::time() > $end;
-  Mojo::IOLoop->remove($tick);
-  return $cond->() ? 1 : 0;
 }
 
 sub settle { my ($s) = @_; wait_until(sub { 0 }, $s) }

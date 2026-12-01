@@ -2,13 +2,12 @@ package Langertha::Skeid;
 our $VERSION = '0.006';
 # ABSTRACT: Dynamic routing control-plane for multi-node LLM serving with normalized metrics and cost accounting
 use Moo;
-use strict;
-use warnings;
 use Carp qw(croak);
-use POSIX qw(strftime);
+use POSIX ();
 use Digest::SHA qw(sha1_hex sha256_hex);
 use File::Spec;
 use Scalar::Util qw(blessed looks_like_number refaddr reftype weaken);
+use Sys::Hostname ();
 use Time::HiRes ();
 use YAML::PP;
 use Langertha ();
@@ -16,6 +15,7 @@ use Langertha::Skeid::UsageStore;
 use Langertha::Skeid::CustomerSource;
 use Langertha::Skeid::NodeFiles;
 use Langertha::Skeid::Rate;
+use Langertha::Skeid::Registry;
 use Langertha::Skeid::Protocol;
 use Langertha::Skeid::Protocol::Anthropic;
 use Langertha::Skeid::Protocol::Documents;
@@ -24,8 +24,10 @@ use Langertha::Skeid::Protocol::Ollama;
 use Langertha::Skeid::Protocol::Rerank;
 use Langertha::Usage;
 use Langertha::Cost;
+use Langertha::Manifest::Builder;
 use Langertha::Pricing;
 use Langertha::UsageRecord;
+use namespace::clean;
 
 =head1 SYNOPSIS
 
@@ -282,8 +284,7 @@ let it reach (not granted, or served only by nodes it is denied), on an unknown 
 one no face carries, an unknown face, and an enabled manifest without C<public_url>. A config
 that fails to load keeps the previous one in force, manifests included. Like every client route,
 it runs L</maybe_reload_config> before it answers, so a changed config is in force for it too.
-Without a key the route answers C<401>. Needs a Langertha with L<Langertha::Manifest>; on an
-older one the route answers C<404>. See ADR 0015 in the distribution repository.
+Without a key the route answers C<401>. See ADR 0015 in the distribution repository.
 
 =head1 CONFIGURATION
 
@@ -462,9 +463,7 @@ load like any other section.
 
 Keyed by the B<served> model -- the name the node is asked for, not an alias. The section is the
 whole price list: a reload replaces it, it is not merged. A cache rate must be
-a number C<E<gt>= 0>, or the load fails; on a Langertha that cannot price cache tokens the cache
-rates are dropped with one warning and cached tokens bill at C<input_per_million>. See
-L</set_model_pricing>.
+a number C<E<gt>= 0>, or the load fails. See L</set_model_pricing>.
 
 =head2 aliases
 
@@ -1032,8 +1031,9 @@ Whether the config enables the provider manifest (default 0).
 
 =attr manifest_available
 
-Whether the installed Langertha has L<Langertha::Manifest>; with it missing an enabled manifest
-answers C<404> instead of failing the config (default 0).
+Whether a manifest is published: true once an enabled manifest was built at config load, so it
+is true exactly when L</manifest_enabled> is (default 0). It dates from the time a Langertha
+without L<Langertha::Manifest> was supported, and stays for callers that read it.
 
 =attr key_manifests
 
@@ -1048,8 +1048,8 @@ has manifest_enabled => (
   default => sub { 0 },
 );
 
-# Whether this Langertha has Langertha::Manifest (core newer than 0.503). Enabled without it,
-# the route answers 404 rather than failing the config.
+# Whether an enabled manifest was built at config load. Kept as a public attribute from the time
+# Langertha::Manifest could be missing; today it is set together with manifest_enabled.
 has manifest_available => (
   is      => 'rw',
   default => sub { 0 },
@@ -1304,8 +1304,7 @@ has trust_key_id_header => (
 );
 
 sub _build_trust_key_id_header {
-  return (defined($ENV{SKEID_TRUST_KEY_ID_HEADER}) && $ENV{SKEID_TRUST_KEY_ID_HEADER} =~ /^(1|true|yes|on)$/i)
-    ? 1 : 0;
+  return _is_true($ENV{SKEID_TRUST_KEY_ID_HEADER});
 }
 
 =attr route_wait_timeout_ms
@@ -1838,7 +1837,7 @@ my %FALLBACK_ENGINE_IDS = map { $_ => 1 } qw(
 my %ROUTING_SETTINGS = (
   wait_timeout_ms     => [ route_wait_timeout_ms => sub { 0 + $_[0] } ],
   wait_poll_ms        => [ route_wait_poll_ms    => sub { my $poll = 0 + $_[0]; $poll < 1 ? 1 : $poll } ],
-  trust_key_id_header => [ trust_key_id_header   => sub { $_[0] =~ /^(1|true|yes|on)$/i ? 1 : 0 } ],
+  trust_key_id_header => [ trust_key_id_header   => \&_is_true ],
   # How many Skeid hosts share the nodes. Only the config knows it -- there is nothing to
   # detect -- and forgetting it over-admits every node by that factor (ADR 0012). Floor at one,
   # so a stray 0 falls back to today's single-frontend behaviour instead of dividing max_conns
@@ -2206,12 +2205,6 @@ sub set_node_health {
 # The prompt-cache rates a pricing rule may carry (skeid #28, ADR 0013). Optional: a rule
 # without them prices every input token at input_per_million, exactly as before.
 my @CACHE_RATE_KEYS = qw(cached_input_per_million cache_write_per_million);
-my $cache_rates_unsupported_warned;
-
-# True when the installed Langertha prices prompt-cache reads and writes (Langertha::Cost has
-# the cache amounts, core ADR 0031). The released 0.503 does not; there the cache rates are
-# dropped at config load, so a rule prices exactly as a rule without them.
-sub _core_prices_cache { Langertha::Cost->can('cache_read_usd') ? 1 : 0 }
 
 =method set_model_pricing
 
@@ -2224,8 +2217,7 @@ sub _core_prices_cache { Langertha::Cost->can('cache_read_usd') ? 1 : 0 }
 
 Sets the pricing rule for one served model (C<'*'> is the fallback) and returns it as stored.
 Absent input and output rates are 0. Croaks without a model or a pricing hash, and on a cache
-rate that is not a number C<E<gt>= 0>. On a Langertha that cannot price prompt-cache tokens the
-cache rates are dropped, with one warning per process.
+rate that is not a number C<E<gt>= 0>.
 
 =cut
 
@@ -2242,13 +2234,6 @@ sub set_model_pricing {
     my $rate = $pricing->{$key};
     croak "pricing for '$model': $key must be a number >= 0"
       unless !ref($rate) && looks_like_number($rate) && $rate >= 0;
-  }
-  if (@rates && !_core_prices_cache()) {
-    warn "skeid: pricing sets cached_input_per_million / cache_write_per_million, but this "
-      . "Langertha cannot price prompt-cache tokens; they are ignored and cached tokens bill "
-      . "at input_per_million\n"
-      unless $cache_rates_unsupported_warned++;
-    @rates = ();
   }
   $rule{$_} = 0 + $pricing->{$_} for @rates;
   $self->model_pricing->{$model} = \%rule;
@@ -2422,7 +2407,7 @@ sub reload_status {
   return {
     ok        => 0,
     error     => $message,
-    failed_at => strftime('%Y-%m-%dT%H:%M:%SZ', gmtime($self->last_reload_error_at // time)),
+    failed_at => Langertha::Skeid::Protocol::iso8601($self->last_reload_error_at // time),
     failures  => 0 + ($self->reload_failures // 0),
   };
 }
@@ -2581,7 +2566,7 @@ sub node_files_status {
       rejected => [ map { +{ %$_ } } @rejected[0 .. _last(49, @rejected)] ],
       (defined($file->{error}) ? (
         error     => $file->{error},
-        failed_at => strftime('%Y-%m-%dT%H:%M:%SZ', gmtime($file->{error_at} // time)),
+        failed_at => Langertha::Skeid::Protocol::iso8601($file->{error_at} // time),
       ) : ()),
     };
   } sort keys %$state ];
@@ -3326,7 +3311,6 @@ my %MANIFEST_FACES = (
   ollama    => sub { Langertha::Skeid::Protocol::Ollama->manifest_endpoint },
 );
 my @MANIFEST_FACE_ORDER = qw(openai anthropic ollama);
-my $manifest_unavailable_warned;
 
 sub _is_true {
   my ($value) = @_;
@@ -3379,7 +3363,6 @@ sub _load_registry {
       croak "registry.secret_env names '$env', which is not set: snapshots are signed, never "
         . 'published unsigned'
         unless length $secret;
-      require Langertha::Skeid::Registry;
       my $min = Langertha::Skeid::Registry->MIN_SECRET_BYTES;
       croak "registry.secret_env names '$env', which holds fewer than $min bytes: use a random "
         . "secret of at least $min bytes (e.g. openssl rand -hex 32)"
@@ -3481,15 +3464,6 @@ sub _load_manifest {
 
   $enabled = 1;
 
-  # Core's manifest (Langertha::Manifest, ADR 0029) is newer than the released Langertha this
-  # dist requires. Without it the route answers 404; the config is still loaded.
-  unless (eval { require Langertha::Manifest::Builder; 1 }) {
-    warn "skeid: manifest is enabled, but this Langertha has no Langertha::Manifest; "
-      . "/.well-known/langertha.json answers 404\n"
-      unless $manifest_unavailable_warned++;
-    return $commit->();
-  }
-
   # A claim no face of Skeid carries could never be published; saying so beats dropping it.
   my %allowed = map { $_ => 1 } Langertha::Manifest::Builder->model_capabilities;
   my %carried = map { $_ => 1 } map { @{$spec{$_}{capabilities}} } @MANIFEST_FACE_ORDER;
@@ -3572,8 +3546,8 @@ sub _manifest_model_reachable {
   my $json = $skeid->manifest_for_key($api_key_id);   # UTF-8 JSON bytes, or undef
 
 The provider manifest published to a customer key id, as canonical JSON, or undef when the
-key has no C<manifest:> grant, the manifest is disabled, or this Langertha has no
-L<Langertha::Manifest>. Built at config load; see L</Provider Manifest>.
+key has no C<manifest:> grant or the manifest is disabled. Built at config load; see
+L</Provider Manifest>.
 
 =cut
 
@@ -3664,19 +3638,13 @@ sub _num {
   return 0 + $v;
 }
 
-sub _iso8601_now {
-  return strftime('%Y-%m-%dT%H:%M:%SZ', gmtime());
-}
-
 sub _discover_engine_ids {
   my %ids = %FALLBACK_ENGINE_IDS;
-  if (Langertha->can('available_engine_ids')) {
-    my $found = eval { Langertha->available_engine_ids };
-    if (!$@ && ref($found) eq 'ARRAY') {
-      for my $id (@$found) {
-        next unless defined $id && length $id;
-        $ids{lc $id} = 1;
-      }
+  my $found = eval { Langertha->available_engine_ids };
+  if (!$@ && ref($found) eq 'ARRAY') {
+    for my $id (@$found) {
+      next unless defined $id && length $id;
+      $ids{lc $id} = 1;
     }
   }
 
@@ -3688,7 +3656,7 @@ sub _discover_engine_ids {
   my $ids = $skeid->supported_engine_ids;   # [ 'aki', 'akiopenai', 'anthropic', ... ]
 
 The engine ids a node may name, sorted: a built-in list, plus whatever
-C<< Langertha->available_engine_ids >> reports when the installed Langertha has it.
+C<< Langertha->available_engine_ids >> reports.
 
 =cut
 
@@ -3789,12 +3757,12 @@ sub record_usage {
   my $cost_output   = _num($metrics->{cost_output_usd}) || _num($metrics->{output_cost_usd});
   my $cost_total    = _num($metrics->{cost_total_usd}) || _num($metrics->{total_cost_usd});
   # Prompt-cache amounts (skeid #28), already part of cost_total. 0 when the rule had no cache
-  # rate or the installed Langertha cannot price them -- the cached tokens are then in cost_input.
+  # rate -- the cached tokens are then in cost_input.
   my $cost_cache_read  = _num($metrics->{cost_cache_read_usd})  || _num($metrics->{cache_read_cost_usd});
   my $cost_cache_write = _num($metrics->{cost_cache_write_usd}) || _num($metrics->{cache_write_cost_usd});
 
   my %event = (
-    created_at    => ($args{created_at} // _iso8601_now()),
+    created_at    => ($args{created_at} // Langertha::Skeid::Protocol::iso8601_now()),
     request_id    => ($args{request_id} // ''),
     api_format    => ($args{api_format} // ''),
     endpoint      => ($args{endpoint} // ''),
@@ -3922,7 +3890,7 @@ sub purge_usage {
     dry_run   => $request->{dry_run},
     ($request->{api_key_ids} ? (api_key_ids => scalar @{$request->{api_key_ids}}) : ()),
     (defined($request->{before}) ? (before => $request->{before}) : ()),
-    purged_at => _iso8601_now(),
+    purged_at => Langertha::Skeid::Protocol::iso8601_now(),
   };
 }
 
@@ -3939,7 +3907,7 @@ sub usage_retention_before {
   my ($self) = @_;
   my $cfg = ref($self->usage_store) eq 'HASH' ? $self->usage_store : {};
   my $days = $cfg->{retention_days} or return undef;
-  return strftime('%Y-%m-%dT%H:%M:%SZ', gmtime(time - $days * 86400));
+  return Langertha::Skeid::Protocol::iso8601(time - $days * 86400);
 }
 
 sub flush_usage {
@@ -4071,12 +4039,11 @@ sub normalize_metrics {
   my $normalized = $record->to_hash;
   # The cache read count as the Usage read it, from whichever wire spelling the upstream used
   # (skeid #28) -- so the event's cached_tokens is the count its cache cost was priced from.
-  # Langertha 0.503's Usage has no such count; there the caller reads it off the raw payload.
-  if ($usage->can('cached_tokens') && defined(my $cached = $usage->cached_tokens)) {
+  if (defined(my $cached = $usage->cached_tokens)) {
     $normalized->{cached_tokens} = $cached;
   }
   # Likewise the cache write count, the one cost_cache_write_usd was priced from (skeid #41).
-  if ($usage->can('cache_write_tokens') && defined(my $written = $usage->cache_write_tokens)) {
+  if (defined(my $written = $usage->cache_write_tokens)) {
     $normalized->{cache_write_tokens} = $written;
   }
   return $normalized;
@@ -5803,7 +5770,6 @@ sub registry_snapshot {
   my ($self) = @_;
   my $instance = $self->registry_instance_id;
   unless (defined($instance) && length($instance)) {
-    require Sys::Hostname;
     $instance = Sys::Hostname::hostname();
   }
 

@@ -2,6 +2,8 @@
 use strict;
 use warnings;
 use Test::More;
+use File::Temp qw(tempdir);
+use Path::Tiny qw(path);
 use Mojolicious;
 use Mojo::IOLoop;
 use Mojo::Server::Daemon;
@@ -210,6 +212,34 @@ METRICS
     capacity => { probe => 'custom', class => 'Foo/../../etc/passwd' });
   ok !eval { Langertha::Skeid::CapacityProbe->for_node($skeid, $skeid->nodes->[-1]); 1 },
     'a class name out of a config file has to look like one before it is loaded';
+
+  # A class named in the config is loaded by that name from @INC (k147: the load goes through
+  # Module::Runtime); a class that is not installed is a config error that names the file.
+  my $dir = tempdir(CLEANUP => 1);
+  my $probe_file = path($dir, 'SkeidT29', 'Probe.pm');
+  $probe_file->parent->mkpath;
+  $probe_file->spew(<<'PROBE');
+package SkeidT29::Probe;
+use Moo;
+extends 'Langertha::Skeid::CapacityProbe';
+sub poll { 1 }
+1;
+PROBE
+  local @INC = ($dir, @INC);
+
+  $skeid->add_node(id => 'by-class', trust => 'internal', url => 'http://x/v1', model => 'm',
+    capacity => { probe => 'custom', class => 'SkeidT29::Probe' });
+  ok !SkeidT29::Probe->can('new'), 'the probe class is not loaded before a node asks for it';
+  my $by_class = Langertha::Skeid::CapacityProbe->for_node($skeid, $skeid->nodes->[-1]);
+  isa_ok $by_class, 'SkeidT29::Probe';
+  is $by_class->node_id, 'by-class', 'a probe class from the config gets the node';
+
+  $skeid->add_node(id => 'absent', trust => 'internal', url => 'http://x/v1', model => 'm',
+    capacity => { probe => 'custom', class => 'SkeidT29::NotThere' });
+  ok !eval { Langertha::Skeid::CapacityProbe->for_node($skeid, $skeid->nodes->[-1]); 1 },
+    'a probe class that is not installed is a config error';
+  like $@, qr{\Acannot load capacity probe class 'SkeidT29::NotThere': }, 'the error names the class';
+  like $@, qr{Can't locate SkeidT29/NotThere\.pm}, 'and the file perl looked for';
 }
 
 # --- a dying probe must not take the process with it ---

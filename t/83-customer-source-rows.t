@@ -4,7 +4,6 @@ use warnings;
 use Test::More;
 use Mojo::IOLoop;
 use JSON::MaybeXS ();
-use Time::HiRes ();
 use Langertha::Skeid;
 use Langertha::Skeid::CustomerSource;
 use Langertha::Skeid::CustomerSource::DBI;

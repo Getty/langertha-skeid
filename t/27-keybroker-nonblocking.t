@@ -6,7 +6,6 @@ use Mojolicious;
 use Mojo::IOLoop;
 use Mojo::Server::Daemon;
 use Mojo::UserAgent;
-use Time::HiRes qw(time);
 use Langertha::Skeid;
 use Langertha::Skeid::KeyBroker;
 use Langertha::Skeid::Proxy;

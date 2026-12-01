@@ -5,7 +5,7 @@ use Test::More;
 use FindBin;
 use lib "$FindBin::Bin/lib";
 use Mojo::IOLoop;
-use RealtimeHarness qw( settle run_until frame );
+use RealtimeHarness qw( settle run_until );
 use Langertha::Skeid;
 
 # The handshake of GET /v1/realtime (skeid k95, ADR 0029). Everything that can refuse a session

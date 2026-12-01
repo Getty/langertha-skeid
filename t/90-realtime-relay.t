@@ -4,7 +4,7 @@ use warnings;
 use Test::More;
 use FindBin;
 use lib "$FindBin::Bin/lib";
-use JSON::MaybeXS qw( decode_json encode_json );
+use JSON::MaybeXS qw( decode_json );
 use Mojo::IOLoop;
 use RealtimeHarness qw( settle run_until frame );
 

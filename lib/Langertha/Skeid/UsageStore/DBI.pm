@@ -2,8 +2,6 @@ package Langertha::Skeid::UsageStore::DBI;
 our $VERSION = '0.006';
 # ABSTRACT: SQLite and PostgreSQL usage store
 use Moo;
-use strict;
-use warnings;
 use Carp qw(croak);
 use File::Basename qw(dirname);
 use File::Path qw(make_path);
@@ -18,6 +16,7 @@ use Mojo::Util qw(steady_time);
 use Scalar::Util qw(weaken);
 use Sys::Hostname ();
 use Langertha::Skeid::UsageStore;
+use namespace::clean;
 
 =head1 DESCRIPTION
 

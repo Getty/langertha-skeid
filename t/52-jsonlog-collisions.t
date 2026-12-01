@@ -30,7 +30,7 @@ sub read_event {
 {
   my @nonces = ('a' x 32, 'b' x 32);
   no warnings 'redefine';
-  local *Langertha::Skeid::UsageStore::JsonLog::strftime = sub { 'fixed-time' };
+  local *Langertha::Skeid::UsageStore::JsonLog::_event_time_stamp = sub { 'fixed-time' };
   local *Langertha::Skeid::UsageStore::JsonLog::_new_process_nonce = sub {
     return shift @nonces // die 'unexpected extra nonce request';
   };
@@ -54,7 +54,7 @@ sub read_event {
   my @nonces = ('c' x 32, 'd' x 32);
 
   no warnings 'redefine';
-  local *Langertha::Skeid::UsageStore::JsonLog::strftime = sub { 'fixed-time' };
+  local *Langertha::Skeid::UsageStore::JsonLog::_event_time_stamp = sub { 'fixed-time' };
   local *Langertha::Skeid::UsageStore::JsonLog::_new_process_nonce = sub {
     return shift @nonces // die 'unexpected extra nonce request';
   };
@@ -205,7 +205,7 @@ SKIP: {
 
   pipe(my $read_fh, my $write_fh) or die "Cannot create id pipe: $!";
   no warnings 'redefine';
-  local *Langertha::Skeid::UsageStore::JsonLog::strftime = sub { 'fixed-time' };
+  local *Langertha::Skeid::UsageStore::JsonLog::_event_time_stamp = sub { 'fixed-time' };
   local *Langertha::Skeid::UsageStore::JsonLog::_new_process_nonce = sub {
     return sprintf('%032x', $$);
   };

@@ -2,14 +2,16 @@
 use strict;
 use warnings;
 use Test::More;
+use FindBin;
+use lib "$FindBin::Bin/lib";
 use Mojolicious;
-use Mojo::IOLoop;
 use Mojo::Server::Daemon;
 use Mojo::UserAgent;
 use JSON::MaybeXS qw(decode_json);
 use Langertha::Skeid;
 use Langertha::Skeid::Proxy;
 use Langertha::Skeid::Protocol::Ollama;
+use Test::Skeid::Util ();
 
 # Ollama's `format` is its structured-output field -- "json" for any JSON object, or a JSON
 # schema the answer must match (skeid #46). Both Ollama routes dropped it, so a client asking
@@ -65,12 +67,7 @@ my $ua = Mojo::UserAgent->new;
 sub post_json {
   my ($path, $payload) = @_;
   @upstream_bodies = ();
-  my $tx;
-  my $guard = Mojo::IOLoop->timer(10 => sub { Mojo::IOLoop->stop });
-  $ua->post("http://127.0.0.1:$port$path" => json => $payload => sub { (undef, $tx) = @_; Mojo::IOLoop->stop });
-  Mojo::IOLoop->start;
-  Mojo::IOLoop->remove($guard);
-  return $tx->res;
+  return Test::Skeid::Util::post_json($ua, "http://127.0.0.1:$port$path", $payload);
 }
 
 my %REQUEST = (

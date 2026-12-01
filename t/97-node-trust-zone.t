@@ -8,7 +8,6 @@ use lib "$FindBin::Bin/lib";
 use File::Temp qw( tempdir );
 use JSON::MaybeXS qw( encode_json );
 use MIME::Base64 qw( encode_base64 );
-use Mojo::IOLoop;
 use Langertha::Skeid;
 use Langertha::Skeid::Proxy;
 use RealtimeHarness qw( settle run_until );

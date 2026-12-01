@@ -2,6 +2,8 @@
 use strict;
 use warnings;
 use Test::More;
+use FindBin;
+use lib "$FindBin::Bin/lib";
 use File::Temp qw(tempdir);
 use Mojolicious;
 use Mojo::IOLoop;
@@ -13,6 +15,7 @@ use Test::File::ShareDir -share => {
 };
 use Langertha::Skeid;
 use Langertha::Skeid::Proxy;
+use Test::Skeid::Util qw( near );
 
 # A streamed request is billed exactly like the same request answered in one piece (skeid #41).
 # The usage event is the billing unit (ADR 0004); a stream whose event carried cost 0 gave every
@@ -22,14 +25,6 @@ use Langertha::Skeid::Proxy;
 # since the face is a translation at the edge (ADR 0001) and must not change the bill.
 # Usage counts on a stream are running totals: a block split over frames is completed, and a
 # total repeated on every chunk is not summed into a multiple of itself.
-
-my $CORE_PRICES_CACHE = Langertha::Cost->can('cache_read_usd') ? 1 : 0;
-
-sub near {
-  my ($got, $expected, $name) = @_;
-  my $ok = defined($got) && abs($got - $expected) < 1e-12;
-  ok($ok, $name) or diag(sprintf('got %s, expected %.10f', $got // 'undef', $expected));
-}
 
 my %RULE = (
   input_per_million        => 3,
@@ -171,11 +166,10 @@ sub request_through {
 my @COUNTS = qw(input_tokens output_tokens total_tokens cached_tokens cache_write_tokens);
 my @COSTS  = qw(cost_input_usd cost_output_usd cost_cache_read_usd cost_cache_write_usd cost_total_usd);
 
-# The count Langertha::Usage (or, on 0.503, the raw fallback) reads for each shape.
+# The count Langertha::Usage reads for each shape.
 my %WRITES = ('anthropic-model' => 400);
 
-my @rules = (['plain rule', \%PLAIN_RULE]);
-push @rules, ['cache rule', \%RULE] if $CORE_PRICES_CACHE;
+my @rules = (['plain rule', \%PLAIN_RULE], ['cache rule', \%RULE]);
 
 for my $r (@rules) {
   my ($rule_name, $rule) = @$r;
@@ -211,9 +205,7 @@ for my $r (@rules) {
   is($ev->{cost_cache_write_usd}, 0, 'plain rule, stream: no cache write amount');
 }
 
-SKIP: {
-  skip 'this Langertha cannot price prompt-cache tokens (needs Langertha::Cost cache amounts)', 1
-    unless $CORE_PRICES_CACHE;
+{
   my %EXPECT = (
     # 1000 inside: 800 reads, 100 writes, 100 uncached.
     'openai-model'    => { input => 100 / 1e6 * 3, read => 800 / 1e6 * 0.30, write => 100 / 1e6 * 3.75 },

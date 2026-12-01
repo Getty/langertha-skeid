@@ -2,6 +2,8 @@
 use strict;
 use warnings;
 use Test::More;
+use FindBin;
+use lib "$FindBin::Bin/lib";
 use Test::Mojo;
 use Mojo::IOLoop;
 use JSON::MaybeXS qw(encode_json);
@@ -9,6 +11,7 @@ use Scalar::Util qw(weaken);
 use Langertha::Skeid;
 use Langertha::Skeid::KeyBroker;
 use Langertha::Skeid::Proxy;
+use Test::Skeid::Util qw( near );
 
 # A client that hangs up before its answer is complete is an exit path like any other: the
 # request stops waiting for capacity, the upstream call it caused is cancelled, the slot it took
@@ -243,12 +246,6 @@ sub no_node_failure {
   my ($row) = grep { $_->{id} eq $id } @{$skeid->registry_snapshot->{nodes}};
   is $row->{errors_in_window}, 0, "$name: no error in the registry snapshot's window";
   is $row->{last_failure_at}, undef, "$name: no failure time in the registry snapshot";
-}
-
-sub near {
-  my ($got, $expected, $name) = @_;
-  my $ok = defined($got) && abs($got - $expected) < 1e-12;
-  ok($ok, $name) or diag(sprintf('got %s, expected %.10f', $got // 'undef', $expected));
 }
 
 sub seen_upstream { my ($model) = @_; return grep { $_->{model} eq $model } @upstream }

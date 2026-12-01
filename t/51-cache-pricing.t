@@ -2,6 +2,8 @@
 use strict;
 use warnings;
 use Test::More;
+use FindBin;
+use lib "$FindBin::Bin/lib";
 use File::Temp qw(tempdir);
 use Mojolicious;
 use Mojo::IOLoop;
@@ -12,6 +14,7 @@ use Test::File::ShareDir -share => {
 };
 use Langertha::Skeid;
 use Langertha::Skeid::Proxy;
+use Test::Skeid::Util qw( near );
 
 # Cached prompt tokens are billed at the cache rates the pricing rule states (skeid #28, ADR 0013
 # update). The usage event is the billing unit (ADR 0004): a cache hit billed at the full input
@@ -19,16 +22,7 @@ use Langertha::Skeid::Proxy;
 # Langertha::Pricing from the upstream's own usage block, so every wire spelling -- OpenAI's
 # nested count inside prompt_tokens, Anthropic's flat counts beside input_tokens, an
 # /anthropic shim that spells them the Anthropic way but counts them inside -- prices each token
-# once. A rule without cache rates, or a Langertha that cannot price the cache (0.503), must bill
-# exactly as before.
-
-my $CORE_PRICES_CACHE = Langertha::Cost->can('cache_read_usd') ? 1 : 0;
-
-sub near {
-  my ($got, $expected, $name) = @_;
-  my $ok = defined($got) && abs($got - $expected) < 1e-12;
-  ok($ok, $name) or diag(sprintf('got %s, expected %.10f', $got // 'undef', $expected));
-}
+# once. A rule without cache rates must bill exactly as before.
 
 my %RULE = (
   input_per_million        => 3,
@@ -102,38 +96,6 @@ sub request_through {
   return $tx->res->code;
 }
 
-# --- A Langertha that cannot price the cache: rates accepted, ignored, warned about once --------
-# Runs first: the warning is once per process. On 0.503 this is the real behavior; on a newer
-# core the capability check is forced off to prove Skeid's side of the fallback.
-{
-  no warnings 'redefine';
-  local *Langertha::Skeid::_core_prices_cache = sub { 0 };
-
-  my @warnings;
-  local $SIG{__WARN__} = sub { push @warnings, $_[0] };
-  my @events;
-  my $skeid = Langertha::Skeid->new(
-    config_loader     => sub { config_for('*' => {%RULE}) },
-    store_usage_event => sub { push @events, $_[1]; return { ok => 1 } },
-  );
-  my @cache_warnings = grep { /cached_input_per_million/ } @warnings;
-  is(scalar(@cache_warnings), 1, 'old core: the cache rates are warned about at config load');
-  like($cache_warnings[0] // '', qr/ignored/, 'old core: the warning says they are ignored');
-
-  my $rule = $skeid->pricing_for_model('openai-model');
-  is_deeply($rule, \%PLAIN_RULE, 'old core: the stored rule has no cache rates');
-
-  Langertha::Skeid->new(config_loader => sub { config_for('*' => {%RULE}) });
-  is(scalar(grep { /cached_input_per_million/ } @warnings), 1, 'old core: warned once per process, not per load');
-
-  is(request_through($skeid, 'openai-model'), 200, 'old core: request served');
-  near($events[0]{cost_total_usd}, $FULL_RATE_TOTAL, 'old core: cached tokens bill at the input rate, as before');
-  near($events[0]{cost_input_usd}, 1000 / 1e6 * 3, 'old core: all input tokens in cost_input_usd');
-  is($events[0]{cost_cache_read_usd}, 0, 'old core: no cache read amount');
-  is($events[0]{cost_cache_write_usd}, 0, 'old core: no cache write amount');
-  is($events[0]{cached_tokens}, 800, 'old core: the cache count is still recorded');
-}
-
 # --- Config validation: a cache rate must be a number >= 0 --------------------------------------
 {
   my $skeid = Langertha::Skeid->new;
@@ -157,10 +119,7 @@ sub request_through {
   is_deeply($loaded->pricing_for_model('x'), \%PLAIN_RULE, 'the previous pricing is kept');
 }
 
-SKIP: {
-  skip 'this Langertha cannot price prompt-cache tokens (needs Langertha::Cost cache amounts)', 1
-    unless $CORE_PRICES_CACHE;
-
+{
   # --- The rule keeps its cache rates --------------------------------------------------------
   {
     my $skeid = Langertha::Skeid->new(config_loader => sub { config_for('*' => {%RULE}) });

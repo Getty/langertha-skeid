@@ -15,6 +15,7 @@ use Digest::SHA qw( sha1_hex );
 use Encode ();
 use File::Temp qw( tempdir );
 use FindBin;
+use lib "$FindBin::Bin/lib";
 use JSON::MaybeXS qw( decode_json encode_json );
 use Path::Tiny qw( path );
 use POSIX qw( WNOHANG );
@@ -24,6 +25,7 @@ use Test::File::ShareDir -share => {
 use Langertha::Skeid;
 use Langertha::Skeid::Protocol::Audio;
 use Langertha::Skeid::Proxy;
+use Test::Skeid::Util qw( settle run_until );
 
 # The audio routes of the OpenAI face (skeid k91, ADR 0021): POST /v1/audio/transcriptions and
 # /v1/audio/translations. A multipart upload comes in behind the client gate, is routed like a
@@ -96,27 +98,6 @@ sub openai_stream {
 }
 
 my $SRT = "1\n00:00:00,000 --> 00:00:02,500\n$TEXT\n\n";
-
-sub settle {
-  my ($seconds) = @_;
-  Mojo::IOLoop->timer(($seconds // 0.05) => sub { Mojo::IOLoop->stop });
-  Mojo::IOLoop->start;
-}
-
-sub run_until {
-  my ($cond, $max) = @_;
-  return 1 if $cond->();
-  my $met = 0;
-  my $guard = Mojo::IOLoop->timer(($max // 3) => sub { Mojo::IOLoop->stop });
-  my $poll = Mojo::IOLoop->recurring(0.005 => sub {
-    return unless $cond->();
-    $met = 1;
-    Mojo::IOLoop->stop;
-  });
-  Mojo::IOLoop->start;
-  Mojo::IOLoop->remove($_) for $guard, $poll;
-  return $met;
-}
 
 # One fake upstream route per dialect, node tag and endpoint. It records the form as it arrived
 # -- the parts in order, the file's digest, whether the server took it from disk -- and answers

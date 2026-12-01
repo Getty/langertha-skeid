@@ -2,17 +2,16 @@ package Langertha::Skeid::CustomerSource;
 our $VERSION = '0.006';
 # ABSTRACT: Customer keys from a database relation - the section, the row contract, the fetch loop
 use Moo;
-use strict;
-use warnings;
 use Carp qw(croak);
 use Digest::SHA qw(sha256_hex);
 use JSON::MaybeXS ();
-use POSIX qw(strftime);
 use Scalar::Util qw(weaken);
 use Time::HiRes ();
 use Mojo::IOLoop;
+use Langertha::Skeid::Protocol;
 use Langertha::Skeid::UsageStore;
 use Langertha::Skeid::Rate;
+use namespace::clean;
 
 =head1 SYNOPSIS
 
@@ -676,7 +675,7 @@ succeeded and the last one did.
 
 sub status {
   my ($self) = @_;
-  my $iso = sub { defined($_[0]) ? strftime('%Y-%m-%dT%H:%M:%SZ', gmtime(int $_[0])) : undef };
+  my $iso = sub { defined($_[0]) ? Langertha::Skeid::Protocol::iso8601($_[0]) : undef };
   my $ok = defined($self->last_success_at) && !$self->failures ? 1 : 0;
   return {
     ok              => $ok,

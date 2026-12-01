@@ -4,7 +4,6 @@ use warnings;
 use Test::More;
 use FindBin;
 use lib "$FindBin::Bin/lib";
-use JSON::MaybeXS qw( decode_json );
 use IO::Socket::INET;
 use Mojo::IOLoop;
 use Mojo::WebSocket qw( WS_CLOSE WS_TEXT build_frame parse_frame );

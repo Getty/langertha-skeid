@@ -5,13 +5,13 @@ use utf8;
 use Test::More;
 use Config;
 use Test::Mojo;
-use Mojolicious;
 use Mojo::IOLoop;
 use Mojo::IOLoop::Server;
 use Mojo::JSON ();
 use Encode ();
 use File::Temp qw( tempdir );
 use FindBin;
+use lib "$FindBin::Bin/lib";
 use JSON::MaybeXS qw( decode_json );
 use Path::Tiny qw( path );
 use POSIX qw( WNOHANG );
@@ -21,6 +21,7 @@ use Test::File::ShareDir -share => {
 use Langertha::Skeid;
 use Langertha::Skeid::Protocol::Rerank;
 use Langertha::Skeid::Proxy;
+use Test::Skeid::Util qw( settle run_until );
 
 # The rerank route (skeid k92, ADR 0021): POST /v1/rerank and its alias POST /rerank. A JSON body
 # in the shape Cohere, vLLM, Jina and infinity share comes in behind the client gate and is
@@ -61,27 +62,6 @@ my $CFG = {};
 
 my $JSON = JSON::MaybeXS->new(utf8 => 1, canonical => 1);
 sub j { return $JSON->encode($_[0]) }
-
-sub settle {
-  my ($seconds) = @_;
-  Mojo::IOLoop->timer(($seconds // 0.05) => sub { Mojo::IOLoop->stop });
-  Mojo::IOLoop->start;
-}
-
-sub run_until {
-  my ($cond, $max) = @_;
-  return 1 if $cond->();
-  my $met = 0;
-  my $guard = Mojo::IOLoop->timer(($max // 3) => sub { Mojo::IOLoop->stop });
-  my $poll = Mojo::IOLoop->recurring(0.005 => sub {
-    return unless $cond->();
-    $met = 1;
-    Mojo::IOLoop->stop;
-  });
-  Mojo::IOLoop->start;
-  Mojo::IOLoop->remove($_) for $guard, $poll;
-  return $met;
-}
 
 # The results of a node that speaks the client's shape: scored, highest first, cut to top_n.
 # $document turns a text into what that node calls a document, or into nothing.

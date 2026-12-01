@@ -11,34 +11,13 @@ use Mojo::IOLoop;
 use Test::Mojo;
 use Langertha::Skeid;
 use Langertha::Skeid::Proxy;
+use Test::Skeid::Util qw( settle run_until );
 
+# settle and run_until are Test::Skeid::Util's, passed on to the tests that import them here.
 our @EXPORT_OK = qw( settle run_until frame );
 
 my $JSON = JSON::MaybeXS->new(utf8 => 1, canonical => 1);
 sub frame { return $JSON->encode($_[0]) }
-
-sub settle {
-  my ($seconds) = @_;
-  my $id = Mojo::IOLoop->timer(($seconds // 0.05) => sub { Mojo::IOLoop->stop });
-  Mojo::IOLoop->start;
-  Mojo::IOLoop->remove($id);
-  return;
-}
-
-sub run_until {
-  my ($cond, $max) = @_;
-  return 1 if $cond->();
-  my $met = 0;
-  my $guard = Mojo::IOLoop->timer(($max // 3) => sub { Mojo::IOLoop->stop });
-  my $poll = Mojo::IOLoop->recurring(0.005 => sub {
-    return unless $cond->();
-    $met = 1;
-    Mojo::IOLoop->stop;
-  });
-  Mojo::IOLoop->start;
-  Mojo::IOLoop->remove($_) for $guard, $poll;
-  return $met;
-}
 
 # The fake node's behaviour for the next handshake, in $h->mode: '' accepts and records;
 # 'refuse' answers the handshake with a 401; 'stall' accepts and then stops reading;

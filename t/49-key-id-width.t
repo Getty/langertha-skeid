@@ -2,7 +2,6 @@
 use strict;
 use warnings;
 use Test::More;
-use Test::Mojo;
 use Mojolicious;
 use Mojo::IOLoop;
 use Mojo::Server::Daemon;
@@ -17,8 +16,6 @@ use Langertha::Skeid::Proxy;
 # with short ids keep naming the same customer: a request's full id falls back to its short
 # prefix, with a one-time deprecation warning at load. A config naming one key twice -- short
 # and full -- is ambiguous and must not load.
-
-my $HAS_MANIFEST = eval { require Langertha::Manifest; require Langertha::Manifest::Builder; 1 };
 
 sub short_id { 'k_' . substr(sha1_hex($_[0]), 0, 12) }
 
@@ -185,21 +182,16 @@ my $up_url = 'http://127.0.0.1:' . $up->ports->[0] . '/v1';
     is $events[0]{api_key_id}, $full, "$label entry: and billed under the full key id";
     is $chat->($key, 'other')->res->code, 403, "$label entry: the policy still refuses the rest";
 
-    if ($HAS_MANIFEST) {
-      my $tx = $ask->(get => '/.well-known/langertha.json', $key);
-      is $tx->res->code, 200, "$label entry: the manifest is served to the key";
-      my @models = sort map { $_->{id} } @{$tx->res->json->{models} || []};
-      is_deeply [ do { my %u; grep { !$u{$_}++ } @models } ], ['m'], "$label entry: with its own grant";
-    }
+    my $tx = $ask->(get => '/.well-known/langertha.json', $key);
+    is $tx->res->code, 200, "$label entry: the manifest is served to the key";
+    my @models = sort map { $_->{id} } @{$tx->res->json->{models} || []};
+    is_deeply [ do { my %u; grep { !$u{$_}++ } @models } ], ['m'], "$label entry: with its own grant";
   }
 
   is $chat->('sk-unlisted', 'other')->res->code, 200, 'an unlisted key takes the default policy';
 
-  SKIP: {
-    skip 'Langertha::Manifest not installed (core older than the manifest)', 1 unless $HAS_MANIFEST;
-    is $ask->(get => '/.well-known/langertha.json', 'sk-unlisted')->res->code, 403,
-      'and gets no manifest: a short id matches only the key it is the prefix of';
-  }
+  is $ask->(get => '/.well-known/langertha.json', 'sk-unlisted')->res->code, 403,
+    'and gets no manifest: a short id matches only the key it is the prefix of';
   $daemon->stop;
 }
 

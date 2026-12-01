@@ -119,3 +119,21 @@ usage frame is priced from it and stays `ok = 0`; one cut before any has nothing
 records `0`. The event also carries a `cache_write_tokens` count beside `cached_tokens`, the
 count `cost_cache_write_usd` was priced from (on 0.503, read off the raw usage); `UsageStore::DBI`
 adds it as a nullable column the way this ADR fixed, and both stores total it in the report.
+
+## Update (skeid k145, 2026-12-01): the released Langertha 0.503 has all of this
+
+Where this ADR says "Langertha 0.503" cannot price the cache or has no `cached_tokens`, it
+describes the core that was installed when it was written. The released Langertha 0.503 -- the
+version the cpanfile pins -- has `Langertha::Cost` `cache_read_usd` / `cache_write_usd`,
+`Langertha::Usage` `cached_tokens` / `cache_write_tokens` and the cache rates in
+`Langertha::Pricing` (core tag `0.503`). So the fallback for an older core never ran and is
+removed:
+
+- The cache rates of a pricing rule are always kept. The capability check
+  (`Langertha::Cost->can('cache_read_usd')`) and its one-time "ignored" warning are gone.
+- `metrics.normalize` reads `cached_tokens` and `cache_write_tokens` off `Langertha::Usage`
+  without asking whether the accessors exist.
+
+Not changed: the raw-payload read in the proxy (`_cached_tokens`, `_cache_write_tokens`) still
+fills a count `Langertha::Usage` did not report. It reads spellings core does not, so removing
+it is not neutral and is a decision of its own.

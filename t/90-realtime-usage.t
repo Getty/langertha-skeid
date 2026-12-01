@@ -5,13 +5,13 @@ use Test::More;
 use FindBin;
 use lib "$FindBin::Bin/lib";
 use File::Temp qw( tempdir );
-use JSON::MaybeXS qw( decode_json encode_json );
+use JSON::MaybeXS qw( encode_json );
 use Path::Tiny qw( path );
 use Encode ();
 use Test::File::ShareDir -share => {
   -dist => { 'Langertha-Skeid' => 'share' },
 };
-use RealtimeHarness qw( settle run_until frame );
+use RealtimeHarness qw( settle run_until );
 use Langertha::Skeid;
 
 # What a realtime session costs on the usage side (skeid k95, ADR 0029): one event per session,

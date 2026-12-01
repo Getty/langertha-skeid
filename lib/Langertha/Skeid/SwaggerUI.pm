@@ -2,8 +2,6 @@ package Langertha::Skeid::SwaggerUI;
 our $VERSION = '0.006';
 # ABSTRACT: Swagger UI assets, fetched on first use and cached, never shipped
 use Moo;
-use strict;
-use warnings;
 use Carp qw(croak);
 use Digest::SHA qw(sha256_hex);
 use File::Spec ();

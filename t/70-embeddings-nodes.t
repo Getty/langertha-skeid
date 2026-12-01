@@ -3,6 +3,8 @@ use strict;
 use warnings;
 use utf8;
 use Test::More;
+use FindBin;
+use lib "$FindBin::Bin/lib";
 use Test::Mojo;
 use Mojo::IOLoop;
 use Mojo::IOLoop::Server;
@@ -14,6 +16,7 @@ use Test::File::ShareDir -share => {
 };
 use Langertha::Skeid;
 use Langertha::Skeid::Proxy;
+use Test::Skeid::Util qw( settle );
 
 # Embedding servers are nodes (skeid k93). POST /v1/embeddings goes through the same routing and
 # admission as a chat request -- alias tiers, health, max_conns, capacity readings -- and its
@@ -38,12 +41,6 @@ my %PEAK;
 my %NOW;
 
 my $CFG = {};
-
-sub settle {
-  my ($seconds) = @_;
-  Mojo::IOLoop->timer(($seconds // 0.05) => sub { Mojo::IOLoop->stop });
-  Mojo::IOLoop->start;
-}
 
 # The answers of the three servers as bytes, written by hand with spaces and a trailing newline
 # a JSON encoder would not produce, so an answer Skeid decoded and encoded again is not the

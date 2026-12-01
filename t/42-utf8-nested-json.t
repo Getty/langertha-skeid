@@ -3,8 +3,9 @@ use strict;
 use warnings;
 use utf8;
 use Test::More;
+use FindBin;
+use lib "$FindBin::Bin/lib";
 use Mojolicious;
-use Mojo::IOLoop;
 use Mojo::Server::Daemon;
 use Mojo::UserAgent;
 use JSON::MaybeXS ();
@@ -15,6 +16,7 @@ use Langertha::Skeid;
 use Langertha::Skeid::Proxy;
 use Langertha::Skeid::Protocol;
 use Langertha::Skeid::Protocol::Anthropic;
+use Test::Skeid::Util ();
 
 # A JSON document nested inside another as a string -- tool_use.input becoming
 # function.arguments, a structured tool_result becoming a tool message's content -- must be a
@@ -145,17 +147,7 @@ my $ua = Mojo::UserAgent->new;
 
 sub post_json {
   my ($path, $payload) = @_;
-  my $tx;
-  my $guard = Mojo::IOLoop->timer(10 => sub { Mojo::IOLoop->stop });
-  $ua->post("http://127.0.0.1:$port$path" => json => $payload => sub {
-    (undef, $tx) = @_;
-    Mojo::IOLoop->stop;
-  });
-  Mojo::IOLoop->start;
-  Mojo::IOLoop->remove($guard);
-  # An answer without a status line says why: the status alone reads as undef.
-  diag "POST $path: no answer: " . ($tx->error // {})->{message} unless defined $tx->res->code;
-  return $tx->res;
+  return Test::Skeid::Util::post_json($ua, "http://127.0.0.1:$port$path", $payload);
 }
 
 my $anthropic_request = {
@@ -263,12 +255,9 @@ my $anthropic_request = {
 }
 
 # --- Hermes calls recovered from text ---
-SKIP: {
-  # Recovering a <tool_call> block from text is Langertha's job; before core k252 it ran the
-  # decoded text through a byte decoder and a non-ASCII call vanished. Skeid only relays it.
-  require Langertha::Role::JSON;
-  skip 'Langertha without k252 decodes Hermes tool calls as bytes', 2
-    unless Langertha::Role::JSON->can('encode_json_text');
+{
+  # Recovering a <tool_call> block from text is Langertha's job (core k252: the decoded text
+  # must not go through a byte decoder, or a non-ASCII call vanishes). Skeid only relays it.
   $mode = 'hermes';
   my $res = post_json('/v1/messages', $anthropic_request);
   my ($tool) = grep { $_->{type} eq 'tool_use' } @{ $res->json->{content} // [] };

@@ -7,7 +7,6 @@ use Mojo::IOLoop;
 use Time::HiRes ();
 use Mojo::UserAgent;
 use JSON::MaybeXS qw(decode_json encode_json);
-use POSIX qw(strftime);
 use Scalar::Util qw(weaken);
 use namespace::clean;
 

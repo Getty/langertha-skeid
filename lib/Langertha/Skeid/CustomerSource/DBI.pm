@@ -2,13 +2,12 @@ package Langertha::Skeid::CustomerSource::DBI;
 our $VERSION = '0.006';
 # ABSTRACT: Customer source fetcher on DBI - connect and query in a child process, LISTEN in another
 use Moo;
-use strict;
-use warnings;
 use IO::Select;
 use POSIX qw(ceil);
 use Scalar::Util qw(weaken);
 use Mojo::IOLoop;
 use Langertha::Skeid::CustomerSource;
+use namespace::clean;
 
 =head1 SYNOPSIS
 

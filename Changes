@@ -24,6 +24,22 @@ Revision history for Langertha-Skeid
       and so found nothing to delete; now the purge reads through the locked
       handle and, since Windows refuses to rename over the open log, writes
       the kept events back into it.
+    - The fallbacks for a Langertha older than the required 0.503 are gone: the
+      manifest route no longer answers 404 for a missing Langertha::Manifest,
+      and pricing cache rates are no longer dropped with a warning. 0.503 has
+      both, so an installation that meets the prerequisites behaves as before.
+    - Langertha's OpenAI engine base is loaded when Skeid starts instead of on
+      the first streamed Ollama request, where loading it blocked the event
+      loop. A process loads about 140 more modules at start and takes longer to
+      come up.
+    - A custom capacity probe class that cannot be loaded is reported with its
+      name: "cannot load capacity probe class 'X': ...".
+    - Module::Runtime is a declared prerequisite (it loads a custom capacity
+      probe class by name) and Path::Tiny a declared test prerequisite; the
+      Digest::SHA version and the Test::Mojo line (part of Mojolicious) are
+      dropped.
+    - Langertha::Skeid::Protocol::iso8601($epoch) formats an epoch the way
+      iso8601_now formats the current time.
 
 0.005     2026-11-19 18:38:03Z
 

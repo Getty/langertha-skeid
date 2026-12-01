@@ -2,12 +2,14 @@
 use strict;
 use warnings;
 use Test::More;
+use FindBin;
+use lib "$FindBin::Bin/lib";
 use Mojolicious;
-use Mojo::IOLoop;
 use Mojo::Server::Daemon;
 use Mojo::UserAgent;
 use Langertha::Skeid;
 use Langertha::Skeid::Proxy;
+use Test::Skeid::Util ();
 
 # An Anthropic client may send provider built-in tools (web_search_20250305, bash_20250124,
 # text_editor_*, computer_*, mcp_toolset, ...). Skeid forwards one OpenAI-shaped call to its
@@ -59,15 +61,7 @@ my $ua = Mojo::UserAgent->new;
 
 sub post_json {
   my ($path, $payload) = @_;
-  my $tx;
-  my $guard = Mojo::IOLoop->timer(10 => sub { Mojo::IOLoop->stop });
-  $ua->post("http://127.0.0.1:$port$path" => json => $payload => sub {
-    (undef, $tx) = @_;
-    Mojo::IOLoop->stop;
-  });
-  Mojo::IOLoop->start;
-  Mojo::IOLoop->remove($guard);
-  return $tx->res;
+  return Test::Skeid::Util::post_json($ua, "http://127.0.0.1:$port$path", $payload);
 }
 
 my $function_tool = {

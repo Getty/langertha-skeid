@@ -2,6 +2,8 @@
 use strict;
 use warnings;
 use Test::More;
+use FindBin;
+use lib "$FindBin::Bin/lib";
 use Mojolicious;
 use Mojo::IOLoop;
 use Mojo::Server::Daemon;
@@ -10,6 +12,7 @@ use JSON::MaybeXS qw(decode_json encode_json);
 use MIME::Base64 qw(encode_base64);
 use Langertha::Skeid;
 use Langertha::Skeid::Proxy;
+use Test::Skeid::Util qw( near );
 
 # Ollama POST /api/generate (skeid #43). An Ollama client that completes a prompt rather than a
 # conversation -- `ollama run` scripts, most editor plugins, the generate half of every Ollama SDK
@@ -97,12 +100,6 @@ sub generate {
 }
 
 my $PRICE = 7 / 1e6 * 3 + 3 / 1e6 * 15;
-
-sub near {
-  my ($got, $expected, $name) = @_;
-  ok(defined($got) && abs($got - $expected) < 1e-12, $name)
-    or diag(sprintf('got %s, expected %.10f', $got // 'undef', $expected));
-}
 
 # --- non-streamed: generate's shape, one conversation upstream, metered ---
 {

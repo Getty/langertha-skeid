@@ -2,11 +2,13 @@
 use strict;
 use warnings;
 use Test::More;
+use FindBin;
+use lib "$FindBin::Bin/lib";
 use Test::Mojo;
 use Mojo::IOLoop;
-use Time::HiRes ();
 use Langertha::Skeid;
 use Langertha::Skeid::Proxy;
+use Test::Skeid::Util qw( wait_until );
 
 # GET /skeid/config shows what the customer source's rows did (ADR 0026): customer_names (key id
 # => the row's name) and customer_report (accepted, rejected and shadowed rows, by label and
@@ -30,15 +32,6 @@ my $PASS   = 's3cr3t-db-password';
     Mojo::IOLoop->timer(0.001 => sub { $cb->(undef, $rows) });
     return;
   }
-}
-
-sub wait_until {
-  my ($cond, $max) = @_;
-  my $end  = Time::HiRes::time() + ($max // 3);
-  my $tick = Mojo::IOLoop->recurring(0.005 => sub { });
-  Mojo::IOLoop->one_tick until $cond->() || Time::HiRes::time() > $end;
-  Mojo::IOLoop->remove($tick);
-  return $cond->() ? 1 : 0;
 }
 
 my $fake = FakeFetcher->new(rows => [

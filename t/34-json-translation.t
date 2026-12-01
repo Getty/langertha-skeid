@@ -2,6 +2,8 @@
 use strict;
 use warnings;
 use Test::More;
+use FindBin;
+use lib "$FindBin::Bin/lib";
 use Mojolicious;
 use Mojo::IOLoop;
 use Mojo::Server::Daemon;
@@ -10,6 +12,7 @@ use JSON::MaybeXS ();
 use Langertha::Skeid;
 use Langertha::Skeid::Proxy;
 use Langertha::Skeid::Protocol::Ollama::Stream;
+use Test::Skeid::Util ();
 
 # The translated formats have a non-streaming path too, and until this file existed nothing
 # drove it: every /v1/messages and /api/chat test asked for a stream, where the translation is
@@ -57,15 +60,7 @@ my $ua = Mojo::UserAgent->new;
 # blocking request would stop the loop that has to serve it.
 sub post_json {
   my ($path, $payload) = @_;
-  my $tx;
-  my $guard = Mojo::IOLoop->timer(10 => sub { Mojo::IOLoop->stop });
-  $ua->post("http://127.0.0.1:$port$path" => json => $payload => sub {
-    (undef, $tx) = @_;
-    Mojo::IOLoop->stop;
-  });
-  Mojo::IOLoop->start;
-  Mojo::IOLoop->remove($guard);
-  return $tx->res;
+  return Test::Skeid::Util::post_json($ua, "http://127.0.0.1:$port$path", $payload);
 }
 
 sub get_path {

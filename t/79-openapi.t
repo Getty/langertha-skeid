@@ -24,8 +24,6 @@ my $REG_KEY   = 'registry-secret-79-0123456789abcdef';
 $ENV{SKEID_T79_UP}  = $UP_KEY;
 $ENV{SKEID_T79_REG} = $REG_KEY;
 
-my $HAS_MANIFEST = eval { require Langertha::Manifest; require Langertha::Manifest::Builder; 1 };
-
 sub config {
   my (%extra) = @_;
   return {
@@ -146,8 +144,7 @@ sub all_ops {
     'and the relay under its two path templates, one operation per method';
   ok !$ops->{'GET /.well-known/langertha.json'}, 'the manifest, still off, does not';
 }
-SKIP: {
-  skip 'Langertha::Manifest is not installed', 3 unless $HAS_MANIFEST;
+{
   my ($t, $skeid) = app_for(config(manifest => { enabled => 1, public_url => 'https://llm.example.com/',
     provider_id => 'example-llm' }));
   ok $skeid->manifest_enabled, 'manifest on';
