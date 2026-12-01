@@ -1,0 +1,18 @@
+---
+class: standard
+completed: 2026-12-01T04:56:11Z
+created: 2026-12-01T02:11:34Z
+id: 147
+priority: low
+started: 2026-12-01T04:56:11Z
+status: done
+tags:
+- cleanup
+title: 'Moo and import hygiene: namespace::clean, unused imports, hand-built module
+  path, sub-body requires'
+updated: 2026-12-01T04:56:16Z
+---
+
+namespace::clean missing in Skeid.pm, CustomerSource.pm, CustomerSource/DBI.pm, UsageStore/DBI.pm, UsageStore/JsonLog.pm; strict/warnings redundant under Moo. CAUTION JsonLog: t/52-jsonlog-collisions.t overrides *JsonLog::strftime, namespace::clean would silently break the time freeze, so give the test a method seam first. Unused imports: CapacityProbe.pm:6 blessed, KeyBroker/OpenBao.pm:10 POSIX strftime. CapacityProbe.pm ~279-285 builds the module path by hand: use Module::Runtime::use_module or Mojo::Loader (error text changes slightly). Sub-body requires of hard deps: CapacityProbe 165/211, Proxy 570/577, Skeid 5806, Protocol/Ollama/Stream 79 (keep the config-driven factory loads).
+
+done in 53f06b0
