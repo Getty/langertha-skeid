@@ -1,0 +1,17 @@
+---
+class: standard
+completed: 2026-12-01T04:56:20Z
+created: 2026-12-01T02:11:42Z
+id: 148
+priority: low
+started: 2026-12-01T04:56:20Z
+status: done
+tags:
+- cleanup
+title: 'Skeid.pm: reuse Protocol::iso8601_now and _is_true'
+updated: 2026-12-01T04:56:25Z
+---
+
+Skeid.pm _iso8601_now (~3667) is a verbatim copy of Protocol.pm iso8601_now (Protocol is already loaded at Skeid.pm:19); the same strftime format with epoch appears at ~2425, 2584, 3942 and CustomerSource.pm ~679. The truthy regex is inline at ~1307 and ~1841 although _is_true exists at ~3331. Do NOT swap in Langertha::Moment: it emits fractional seconds and would change the wire format.
+
+done in 53f06b0
