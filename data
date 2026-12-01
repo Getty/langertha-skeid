@@ -1,0 +1,17 @@
+---
+class: standard
+created: 2026-12-01T02:11:49Z
+id: 149
+priority: low
+status: backlog
+tags:
+- cleanup
+- tests
+title: 'Tests: share run_until/settle/wait_until/near/post_json, decide on the paired
+  helper'
+updated: 2026-12-01T04:56:31Z
+---
+
+run_until is copied in t/68, t/69, t/88 and is already exported by t/lib/RealtimeHarness.pm. settle (t/68, 69, 70, 88), wait_until (t/84, 85, 89), near (t/51, 52, 61, 54), post_json (four copies bound to file-global $ua/$port). The paired helper (request.start has its request.finish) exists nine times in seven variants: some omit aborted or rejected, t/69 counts rejected without // 0. Unifying it changes what the tests assert, decide the invariant first. Also unused test imports (t/27 time, t/46 decode_json, t/48 and t/49 Test::Mojo, t/69 and t/88 Mojolicious, t/83 Time::HiRes, t/90-* frame/decode_json/encode_json, t/97 Mojo::IOLoop).
+
+mostly done in 53f06b0 (Test::Skeid::Util: settle, run_until, wait_until, near, post_json). Rest stays open: run_until in t/61:178, t/66:86, t/82:137; settle in t/62, t/63, t/67 and the one-liner in t/84:47; wait_until in t/90-customer-source-postgresql; settle_loop in t/50, t/61; and paired (9 copies, 7 variants) which needs the invariant decided first.
