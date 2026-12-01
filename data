@@ -1,0 +1,18 @@
+---
+class: standard
+completed: 2026-12-01T04:56:01Z
+created: 2026-12-01T02:11:27Z
+id: 146
+priority: low
+started: 2026-12-01T04:56:01Z
+status: done
+tags:
+- cleanup
+- cpanfile
+title: 'cpanfile hygiene: Test::Mojo duplicate, Path::Tiny missing, Digest::SHA pin'
+updated: 2026-12-01T04:56:06Z
+---
+
+Test::Mojo ships with Mojolicious (drop the line). Path::Tiny is loaded by 12 tests and t/lib/Test/Skeid/Virtual.pm but not declared (not core): add requires under on test. Digest::SHA 6.02 pin has no need (all used functions exist in the 5.71 that ships with perl 5.16; core since 5.29.1 only has 6.02): drop the version. KEEP the HTTP::Tiny 0.080 pin (verify_SSL in KeyBroker/OpenBao.pm). Keep recommends Cpanel::JSON::XS (ADR 0019). If the Module::Runtime change in the hygiene card is done, declare it.
+
+done in 53f06b0
