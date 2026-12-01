@@ -1,6 +1,33 @@
 Revision history for Langertha-Skeid
 
 {{$NEXT}}
+    - Requires Langertha 0.506. The code for a core without the manifest or
+      the pricing cache rates is gone: the manifest route answers 404 only
+      when the manifest is disabled, and pricing cache rates are always
+      applied.
+    - Filter seam (ADR 0035, proposed): a filter: section (url, token_env,
+      timeout_ms, when, organization, pass_headers) or a class overriding
+      filter_request_p is asked after the node pick, for nodes carrying a
+      `when` tag. It may pass, replace texts, keep the request local or
+      refuse it, and it fails closed. Replaced texts are put into the
+      client's bytes at their string offsets and nothing else changes;
+      placeholders in the answer (JSON, SSE, tool-call arguments) are
+      translated back, lenient forms included. Relayed routes and non-text
+      parts never reach a filtered node. Usage events carry the filter's
+      pii_*/filter_* fields. New Langertha::Skeid::Filter, ::Filter::Restore,
+      ::Filter::HTTP; capability `filter`. Without a filter, requests are
+      unchanged byte for byte.
+    - The jsonlog usage store in mode dir writes events to
+      <path>/YYYY-MM-DD/<id>.json (the UTC day of the event id) instead of
+      one flat directory that grew without bound. Reports and purges also
+      read the flat files of an existing directory, so nothing needs
+      migrating; a purge removes a day directory it empties.
+    - skeid usage-purge with --before together with --retention, or with
+      --retention and no usage_store.retention_days, is a usage error: an
+      ERROR: line on stderr and exit code 2, before anything is deleted.
+    - A config load or reload that fails after the routing section (registry,
+      manifest) rolls back routing.correlation_header with the rest of the
+      routing state.
     - A request answered before its body is read (an upload refused with 413,
       or with 401 before the body) no longer ends in a reset connection: the
       server ends its side after the answer and reads off what the client
@@ -22,11 +49,26 @@ Revision history for Langertha-Skeid
     - openapi.cache_dir takes a Windows path with its drive (C:\...) as the
       absolute path it is; the config refused it for not starting with a
       slash.
-    - Langertha 0.503 is the oldest core Skeid runs on, as the cpanfile already
-      required; the code for an older one is gone. The manifest route answers
-      404 only when the manifest is disabled, and pricing cache rates are
-      always applied. 0.503 has both, so an installation that meets the
-      prerequisites behaves as before.
+    - A deployment's own Skeid class (ADR 0030, proposed): documented dispatch
+      hooks, version 1 (route_plan, pick_node, pick_node_p, start_request,
+      finish_request). An asynchronous pick_node_p is used only by a class
+      that overrides it; a rejected pick answers 502 and admits nothing.
+      skeid serve --class My::Skeid [-I DIR] and the config key skeid_class
+      load the class; skeid pack --class My::Skeid -o FILE builds one
+      executable with PAR::Packer (suggested, not required), leaving out
+      Perl::Tidy, which only Moose's Eval::Closure reaches for when printing
+      generated code. Run from a checkout without PERL5LIB, it packs Skeid
+      itself too, passing the lib/ it put on @INC on to pp after any -I.
+      Capability skeid_class.
+    - A request that waits for capacity on the route wait timer no longer
+      makes Mojolicious log a template lookup and "Nothing has been
+      rendered".
+    - OpenAI chat and embeddings requests match a JSON string in one step
+      instead of one character at a time when relaying the body: the scan of
+      a 21–209 KB body is 10–25× faster, raising single-process throughput
+      by 18–42 % at ~21 KB and 2.4–4.1× at ~209 KB; small bodies are
+      unchanged. A single 1 MB string no longer blocks the process for ~250
+      ms.
     - Langertha's OpenAI engine base is loaded when Skeid starts instead of on
       the first streamed Ollama request, where loading it blocked the event
       loop. A process loads about 120 more modules for it at start (about 140 in

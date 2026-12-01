@@ -124,7 +124,8 @@ adds it as a nullable column the way this ADR fixed, and both stores total it in
 
 Where this ADR says "Langertha 0.503" cannot price the cache or has no `cached_tokens`, it
 describes the core that was installed when it was written. The released Langertha 0.503 -- the
-version the cpanfile pins -- has `Langertha::Cost` `cache_read_usd` / `cache_write_usd`,
+version the cpanfile pinned then; it requires 0.506 now -- has `Langertha::Cost`
+`cache_read_usd` / `cache_write_usd`,
 `Langertha::Usage` `cached_tokens` / `cache_write_tokens` and the cache rates in
 `Langertha::Pricing` (core tag `0.503`). So the fallback for an older core never ran and is
 removed:

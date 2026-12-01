@@ -1059,7 +1059,8 @@ the adjacent user turn — appended to the user message before it, else prepende
 after it, else as its own user message — so chat templates that want the system message first
 or strict role alternation accept it, and the prompt prefix stays the same from turn to turn.
 Not supported: images from the Files API and provider built-in tools (`web_search_*`,
-`bash_*`, `text_editor_*`, `computer_*`, `mcp_toolset`, ...), both answered with `400`.
+`bash_*`, `text_editor_*`, `computer_*`, `mcp_toolset`, ...), both answered with `400`. Tools
+on this face need Langertha 0.506, which Skeid requires.
 
 **Ollama** (`/api/chat`, `/api/generate`). Streams newline-delimited JSON unless the request
 says `"stream": false`, as Ollama does. `tools` and replayed tool round-trips are translated
@@ -1336,6 +1337,87 @@ multiplies with `--workers`
 frontend that forgets it over-admits by that factor. A capacity probe makes every frontend see
 the node's real occupancy; the division still applies.
 
+### Your own Skeid class
+
+Dispatch logic that only one deployment needs — ask a GPU manager where a model is loaded,
+refuse a card that is full — goes into a subclass of `Langertha::Skeid` rather than into a
+config key. The class overrides the dispatch hooks: plan (`route_plan`), pick (`pick_node`, or
+`pick_node_p` returning a `Mojo::Promise` when the answer comes from outside the process),
+admit or refuse (`start_request`) and on finish (`finish_request`). The contract is versioned
+(`dispatch_hooks_version`, now 1) and documented in `perldoc Langertha::Skeid` under
+"Dispatch Hooks"; the defaults are Skeid's own routing. See
+[ADR 0030](docs/adr/0030-a-deployment-carries-its-dispatch-logic-in-its-own-skeid-class.md)
+(proposed).
+
+```perl
+package My::Skeid;
+use Moo;
+extends 'Langertha::Skeid';
+
+around pick_node => sub {          # the node tagged `warm` first
+  my ($orig, $self, %selector) = @_;
+  return $self->$orig(%selector, tags => [@{$selector{tags} || []}, 'warm'])
+    // $self->$orig(%selector);
+};
+1;
+```
+
+```bash
+skeid serve --class My::Skeid -I lib --config skeid.yaml   # or skeid_class: My::Skeid in the config
+skeid pack  --class My::Skeid -I lib -o my-skeid           # one file, needs PAR::Packer
+./my-skeid serve --config skeid.yaml
+```
+
+Only a class that overrides `pick_node_p` picks through a promise; a pick that rejects answers
+`502` and admits nothing. A packed file serves its class, unpacks into a PAR cache on its first
+start, and still needs the host's libc (and libssl for TLS): build it where it will run. The
+image stays the default deployment.
+
+### A filter in front of some nodes
+
+A deployment can put its own filter (a PII filter, for example) between Skeid and the nodes
+carrying certain tags. Skeid knows nothing about PII. It hands the filter the texts of a request,
+puts the filtered texts back where they came from, and turns the filter's placeholders in the
+answer back into the originals. See
+[ADR 0035](docs/adr/0035-a-filtered-request-has-its-json-strings-replaced-and-its-answer-translated-back.md)
+(proposed).
+
+```yaml
+filter:
+  url: http://pii-filter.internal:8080/filter
+  token_env: SKEID_FILTER_TOKEN     # the variable holding its bearer token, never the token
+  timeout_ms: 2000                  # default 5000
+  when: [cloud]                     # node tags it applies to; empty: every node
+  organization: acme                # passed on to the filter
+  pass_headers: [x-tenant]          # client headers passed on to the filter
+```
+
+- **When it is asked:** after the node pick, only for a node carrying a `when` tag, while that
+  node's slot is held.
+- **What it gets:** the texts of the request, each with a JSON path as its id. For chat these
+  are message contents, names and the string values in tool-call arguments. For embeddings it
+  is the input.
+- **What it answers:** `pass`, `replace` (with new texts and a placeholder map), `local` or
+  `refuse`.
+  - `local` plans the request again, away from the `when` nodes.
+  - `refuse` answers `403 filter_refused`.
+- **Fail-closed:** a filter that errors, times out or answers malformed JSON refuses the request
+  with `503 filter_unavailable`.
+- **What changes upstream:** in a replaced request only the named JSON string values change.
+  They are replaced in place, so key order and the rest of the client's bytes stay as they were.
+- **Back-translation:** placeholders in the answer are translated back in JSON answers, in SSE
+  streams (even when a placeholder is cut across chunks) and in tool-call arguments. Common
+  misspellings of a placeholder are recognized too.
+- **Never filtered:** requests with non-text parts and the relayed routes (audio, documents,
+  rerank, realtime) never reach a `when` node. The MCP gateway is not gated.
+- **Usage:** the filter's `pii_*` and `filter_*` usage fields go into the usage event
+  (allowlisted). Bodies, maps and placeholders are never logged.
+- **Your own class:** instead of the HTTP filter, a [Skeid class](#your-own-skeid-class) can
+  override `filter_request_p` (contract `filter_hooks_version` 1, `perldoc Langertha::Skeid`,
+  "Filter Hooks").
+- **Without a filter:** with no `filter:` section and no such class, every request goes through
+  byte for byte as before.
+
 ### Building the image
 
 ```bash
@@ -1574,6 +1656,8 @@ removal of) the config's `nodes:` section, and reach only one worker under `--wo
 
 ```
 skeid serve [--listen host:port] [--config skeid.yaml] [--admin-api-key KEY] [--workers N]
+            [--class My::Skeid] [-I DIR ...]
+skeid pack --class My::Skeid [-I DIR ...] -o FILE
 skeid usage [--config skeid.yaml] [--since ISO8601] [--limit N] [--json]
             [--backend jsonlog|sqlite|postgresql] [--log-path /path/to/events/]
             [--db /path/to.sqlite] [--dsn dbi:Pg:...]
@@ -1590,6 +1674,11 @@ skeid keyid [KEY ...]
   without `--config`, `./skeid.yaml` is read when it exists, and Skeid otherwise starts with
   no config and no nodes. A config file that disappears while Skeid runs keeps the config in
   force and is warned about once.
+  `--class` (with `-I` for where it lives) serves a `Langertha::Skeid` subclass and wins over
+  the config's `skeid_class`; a class that is not found or not a subclass is an error (exit 2).
+  See [Your own Skeid class](#your-own-skeid-class).
+- `pack` writes one executable of `skeid` and the class with PAR::Packer, which Skeid does not
+  depend on; without it the command exits 2.
 - `usage` prints a report from the configured usage store; the
   `--backend`/`--log-path`/`--db`/`--dsn` options override it (`--log-path` implies jsonlog,
   `--db` sqlite, `--dsn` postgresql). `--config` behaves as for `serve`.
@@ -1599,7 +1688,7 @@ skeid keyid [KEY ...]
   and exits `2` when the purge failed. See [Purging usage events](#purging-usage-events).
 - `capabilities` prints what this Skeid can do, one name per line (`documents`, `ollama_embed`,
   `node_files`, `key_rate`, `customer_source_rate`, `usage_contract`, `usage_purge`,
-  `openbao_token_file`, `catch_all`). A name is added when its feature ships and never removed,
+  `openbao_token_file`, `catch_all`, `skeid_class`). A name is added when its feature ships and never removed,
   so a deployment can check one before it relies on a feature; the same list is
   `Langertha::Skeid->capabilities`.
 - `keyid` prints the customer key id for each key, or for each line of stdin.

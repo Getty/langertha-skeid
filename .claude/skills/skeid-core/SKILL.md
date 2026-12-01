@@ -9,8 +9,8 @@ allowed-tools: Read, Grep, Glob, Edit, Write, Bash
 registry snapshot); `Langertha::Skeid::Proxy` is the Mojolicious app on top (routes, auth,
 handlers, upstream I/O). Moo, no singletons. A Moo class ends its
 imports with `use namespace::clean`, which sweeps imported functions out of the package: a
-function a test must replace gets a named sub of its own there (the JsonLog event clock,
-`_event_time_stamp`). Terms are defined in `CONTEXT.md` — use them exactly.
+function a test must replace gets a named sub of its own there (the JsonLog event clock and
+day directory name, `_event_time_stamp` and `_event_day`). Terms are defined in `CONTEXT.md` — use them exactly.
 
 Beside them: `::UsageStore` (config normalization + backend factory; `::JsonLog` = append-only
 JSON events, `::DBI` = sqlite + postgresql), `::CapacityProbe` (timer-driven; `::Prometheus`,

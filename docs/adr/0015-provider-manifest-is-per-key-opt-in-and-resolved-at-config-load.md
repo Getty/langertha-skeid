@@ -117,7 +117,8 @@ loader or the probes run per request.
 ## Update (skeid k145, 2026-12-01): the released Langertha 0.503 has the manifest
 
 "Core's manifest is newer than the released Langertha (0.503)" described the core installed
-when this ADR was written. The released Langertha 0.503 -- the version the cpanfile pins -- ships
+when this ADR was written. The released Langertha 0.503 -- the version the cpanfile pinned
+then; it requires 0.506 now -- ships
 `Langertha::Manifest` and `Langertha::Manifest::Builder`, `image_input` among its model
 capabilities (core tag `0.503`). The runtime gate (`eval require`) is removed:
 `Langertha::Manifest::Builder` is loaded with the module, and there is no "enabled, but no

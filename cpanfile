@@ -2,7 +2,7 @@ requires 'Digest::SHA';
 requires 'File::ShareDir', '1.118';
 requires 'HTTP::Tiny', '0.080';
 requires 'JSON::MaybeXS', '1.004004';
-requires 'Langertha', '0.503';
+requires 'Langertha', '0.506';
 requires 'Module::Runtime';
 requires 'Mojolicious', '9.0';
 requires 'Moo', '2.005005';
@@ -14,6 +14,10 @@ recommends 'Cpanel::JSON::XS', '4.20';
 recommends 'DBD::Pg';
 recommends 'DBD::SQLite', '1.66';
 recommends 'DBI', '1.643';
+
+# Only `skeid pack` needs it (ADR 0030). Not a recommendation: the image installs those, and a
+# packer has no place in it.
+suggests 'PAR::Packer';
 
 on test => sub {
   requires 'Path::Tiny';
