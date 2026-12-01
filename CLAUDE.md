@@ -78,7 +78,9 @@ release rule.
 
 `prove -lr t/` or `dzil test` — both recursive. Proxy tests run `Test::Mojo` against
 `Langertha::Skeid::Proxy->build_app` with an inline fake upstream; no network, no OpenBao, no
-real database. Details in `.claude/rules/skeid-rules.md`.
+real database. The waiting and comparing helpers (`settle`, `run_until`, `wait_until`, `near`,
+`post_json`) live in `t/lib/Test/Skeid/Util.pm`; a test imports them instead of defining its own.
+Details in `.claude/rules/skeid-rules.md`.
 
 ## Tracking
 

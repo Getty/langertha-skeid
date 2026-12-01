@@ -7,7 +7,9 @@ allowed-tools: Read, Grep, Glob, Edit, Write, Bash
 
 `Langertha::Skeid` is the control plane (nodes, routing, admission, config, pricing, usage,
 registry snapshot); `Langertha::Skeid::Proxy` is the Mojolicious app on top (routes, auth,
-handlers, upstream I/O). Moo, no singletons. Terms are defined in `CONTEXT.md` — use them exactly.
+handlers, upstream I/O). Moo, no singletons; imports end with `use namespace::clean`, so a function a test must
+replace gets a method of its own (the JsonLog event clock, `_event_time_stamp`). Terms are defined
+in `CONTEXT.md` — use them exactly.
 
 Beside them: `::UsageStore` (config normalization + backend factory; `::JsonLog` = append-only
 JSON events, `::DBI` = sqlite + postgresql), `::CapacityProbe` (timer-driven; `::Prometheus`,
