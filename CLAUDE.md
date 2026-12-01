@@ -78,8 +78,12 @@ release rule.
 
 `prove -lr t/` or `dzil test` — both recursive. Proxy tests run `Test::Mojo` against
 `Langertha::Skeid::Proxy->build_app` with an inline fake upstream; no network, no OpenBao, no
-real database. The waiting and comparing helpers (`settle`, `run_until`, `wait_until`, `near`,
-`post_json`) live in `t/lib/Test/Skeid/Util.pm`; a test imports them instead of defining its own.
+real database. Shared test helpers live in `t/lib/Test/Skeid/Util.pm`: `settle`, `run_until` and
+`wait_until` wait on the event loop, `near` compares costs, `post_json` posts with the test's own user agent.
+A new test uses them rather than pasting a copy; wrapping one is fine (the
+`post_json($path, $payload)` wrappers bind user agent and port). Several older tests still carry
+their own `settle` / `run_until` / `wait_until`, some with another signature or return value:
+read before swapping.
 Details in `.claude/rules/skeid-rules.md`.
 
 ## Tracking

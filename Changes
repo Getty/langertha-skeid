@@ -1,11 +1,6 @@
 Revision history for Langertha-Skeid
 
 {{$NEXT}}
-    - Langertha 0.503, the version the cpanfile requires, is now all Skeid
-      assumes. The manifest route answers 404 only when the manifest is
-      disabled, not for a missing Langertha::Manifest, and pricing cache rates
-      are always applied instead of being dropped with a warning. An
-      installation that meets the prerequisites behaves as before.
     - A request answered before its body is read (an upload refused with 413,
       or with 401 before the body) no longer ends in a reset connection: the
       server ends its side after the answer and reads off what the client
@@ -14,11 +9,12 @@ Revision history for Langertha-Skeid
     - A realtime session Skeid ends while the other side still sends reaches
       that side with its close code on Windows, Cygwin and Haiku as well (1013
       for a full queue); the connection was reset and the side heard 1006.
-    - The jsonlog file mode works on Windows with a perl before 5.34: events
-      are stored (every append was refused as a log replaced while it waited
-      for the lock), and a purge deletes. The purge reads through the locked
-      handle and, since Windows refuses to rename over the open log, writes
-      the kept events back into it.
+    - The jsonlog file mode works on Windows. With a perl before 5.34 no event
+      was stored: every append was refused as a log replaced while it waited
+      for the lock. A purge deleted nothing on any Windows perl: it read the
+      log through a second handle, which its own lock kept from reading. The
+      purge now reads through the locked handle and, since Windows refuses to
+      rename over the open log, writes the kept events back into it.
     - On Windows the usage spool of a DBI store is replayed and emptied once
       the database is back. Windows refused to rename or remove a spool file
       the replay still held open, so nothing was ever replayed; with a perl
@@ -26,10 +22,16 @@ Revision history for Langertha-Skeid
     - openapi.cache_dir takes a Windows path with its drive (C:\...) as the
       absolute path it is; the config refused it for not starting with a
       slash.
+    - Langertha 0.503 is the oldest core Skeid runs on, as the cpanfile already
+      required; the code for an older one is gone. The manifest route answers
+      404 only when the manifest is disabled, and pricing cache rates are
+      always applied. 0.503 has both, so an installation that meets the
+      prerequisites behaves as before.
     - Langertha's OpenAI engine base is loaded when Skeid starts instead of on
       the first streamed Ollama request, where loading it blocked the event
-      loop. A process loads about 120 more modules at start and takes longer
-      to come up.
+      loop. A process loads about 120 more modules for it at start (about 140 in
+      all: the manifest builder and the OpenBao key broker load at start too)
+      and takes longer to come up.
     - A custom capacity probe class that cannot be loaded is reported with its
       name: "cannot load capacity probe class 'X': ...".
     - Module::Runtime is a declared prerequisite (it loads a custom capacity

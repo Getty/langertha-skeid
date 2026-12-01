@@ -46,8 +46,10 @@ release — the go-ahead covers all three.
   client-abort included — otherwise the node leaks capacity until restart.
 - **Tests are offline by construction.** `Test::Mojo` against `build_app` with an inline fake
   upstream: no network, no OpenBao, no real PostgreSQL. Plain `prove -l t/` is non-recursive —
-  always `prove -lr t/`. Shared test helpers (`settle`, `run_until`, `wait_until`, `near`,
-  `post_json`) are in `t/lib/Test/Skeid/Util.pm`.
+  always `prove -lr t/`.
+  Shared test helpers (`settle`, `run_until`, `wait_until`, `near`, `post_json`) live in
+  `t/lib/Test/Skeid/Util.pm`: a new test uses them rather than pasting a copy. Several older
+  tests still carry their own, some with another signature: read before swapping.
 - **Benchmarks: one at a time, never in the background, never fanned out** — small shared box
   with other people's services. `nice -n 19 ionice -c3`, `fakellm` on `127.0.0.1`, kill what
   you started. A performance claim without a `bench/` measurement is not a claim.
