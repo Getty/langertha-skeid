@@ -1,0 +1,17 @@
+---
+class: standard
+completed: 2026-12-01T04:55:51Z
+created: 2026-12-01T02:11:20Z
+id: 145
+priority: low
+started: 2026-12-01T04:55:51Z
+status: done
+tags:
+- cleanup
+title: Remove compat checks for Langertha < 0.503 (lib and tests)
+updated: 2026-12-01T04:55:55Z
+---
+
+Pin is Langertha 0.503, and the 0.503 tag already has everything these checks ask for, so the fallbacks never run. lib/Langertha/Skeid.pm: eval require Manifest::Builder + 404 path (~3484-3491, 3329), _core_prices_cache / Cost->can(cache_read_usd) (~2207-2214, 2246-2252), usage can(cached_tokens/cache_write_tokens) (~4075/4079), Langertha->can(available_engine_ids) (~3673). Keep the public manifest_available attribute, fix its POD and the Proxy.pm comment (~1309). Tests: t/42 (encode_json_text SKIP), t/46 (HAS_MANIFEST, image_input), t/49, t/79, t/51, t/52. Keep the Engine::Virtual checks (t/200, t/lib/Test/Skeid/Virtual.pm): 0.503 has no Virtual. ADR 0013 and 0015 claim 0.503 lacks these functions: add an update note. Evidence: git show 0.503:lib/Langertha/Manifest/Builder.pm, Cost.pm, Usage.pm in the core repo. Separate decision: Proxy.pm _cached_tokens differs from core Usage->from_hash (also reads cached), not neutral.
+
+done in 53f06b0
