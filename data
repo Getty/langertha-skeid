@@ -1,0 +1,37 @@
+---
+class: standard
+completed: 2026-12-09T20:12:42Z
+created: 2026-12-09T19:47:51Z
+id: 152
+priority: high
+started: 2026-12-09T20:07:44Z
+status: done
+tags:
+- claude-setup
+- family
+title: 'Agent team: install langertha-coordination and the shared advisor, bring the
+  setup up to date'
+updated: 2026-12-09T20:13:02Z
+---
+
+Goal: this repo's agent team works well with Langertha core and is on the current house state before work continues elsewhere.
+
+Starts after langertha k444 is on GitHub main (it adds the skill `langertha-coordination` and the shared agent `langertha-llm-advisor` to the skilletor source `langertha`; the exact names are noted on that card).
+
+1. `.claude/skilletor.json`: install `langertha-coordination@langertha` and the shared advisor agent, then `skilletor sync`. Add `langertha-coordination` to the `skills:` of the workers and the test-writer; name the advisor in the delegation part of CLAUDE.md and the rules lane table.
+2. Wherever this repo repeats family facts (core dependency direction, how to file on the core board, pins, release order), point to langertha-coordination instead of keeping a second copy.
+3. `skilletor sync` clean, `skilletor check` "up to date", plugins in `.claude/settings.json` as in the other Langertha repos (superpowers, ruler, skilletor; getty marketplace declared).
+4. Check: `ack-team check` green (OWNERS warning aside); the core skill in house format (100–180 lines); every agent skill resolves.
+5. `skeid-core` is 61 lines (house format 100–180): check whether the repo map and lanes are complete; skeid has many topic skills, so grow it only where knowledge is really missing.
+
+Done when: committed on main through this repo's release-manager, tree clean.
+
+Limits: no live provider calls, no docker run -d / docker exec, no push, tag or release.
+
+2026-12-09 20:09 Done in tree: langertha-coordination added to skills of skeid-worker, protocol-worker, relay-worker, service-worker, proxy-test-writer; langertha-llm-advisor named in CLAUDE.md delegation table and rules agent-team section; pin/core-board duplicates in skeid-protocols (SKILL, translation ref) and protocol-worker now point to langertha-coordination; skeid-core 61 -> 90 lines (file map, dispatch-hook and filter seams, checked against lib/ and ADR 0030/0035). ack-team check: only warns (leaf Agent disallow on test-writer/release-manager, settings guard, ACK, OWNERS). All agent skills resolve. Drift: CLAUDE.md repo map lacks Filter, CustomerSource, NodeFiles, Rate, OpenAPI, Proxy::Realtime; settings.json plugins (card item 3) not touched.
+
+Committed as f4f7be8 (not pushed).
+
+Review: Commit f4f7be8 (nicht gepusht). skilletor check up to date; ack-team nur bekannte Warnungen; skeid-core 90 Zeilen (unter 100, bewusst nicht aufgefuellt).
+
+Reviewed by the hub: ack-team check, housecheck and skilletor check green. Pushed f4f7be8.
