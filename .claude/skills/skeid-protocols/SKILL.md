@@ -34,7 +34,7 @@ and out. Not negotiable:
 
 - **Tool calls are Langertha's job.** `Langertha::Tool` / `ToolCall` / `ToolChoice` own every
   format's tool shape. Never hand-roll a parser — extend Langertha, pin the new version in
-  `cpanfile`.
+  `cpanfile` (how: skill `langertha-coordination`).
 - **Never rewrite a chunk on the OpenAI face** — the relay is byte-transparent. Every stream
   path calls `request.finish` exactly once.
 - **Injected key drops the client's `Authorization` and `x-api-key` in any spelling**; a

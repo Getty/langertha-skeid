@@ -10,6 +10,7 @@ skills:
   - getty-perl-moo
   - perl-mojo
   - kanban-issues-karr-ticket
+  - langertha-coordination
   - getty-perl-pod
 ---
 

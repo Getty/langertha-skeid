@@ -9,6 +9,7 @@ skills:
   - perl-mojo
   - docker
   - kanban-issues-karr-ticket
+  - langertha-coordination
 ---
 
 You are the skeid-service-worker for **Langertha::Skeid** — the specialist for how Skeid is

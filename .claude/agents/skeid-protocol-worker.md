@@ -10,6 +10,7 @@ skills:
   - getty-perl-core
   - perl-mojo
   - kanban-issues-karr-ticket
+  - langertha-coordination
 ---
 
 You are the skeid-protocol-worker for **Langertha::Skeid**.
@@ -26,7 +27,7 @@ Working rules on top of the house rules:
 - **Langertha owns formats; Skeid owns routing.** `Langertha::Tool`, `Langertha::ToolCall`,
   `Langertha::ToolChoice` and the engine classes are the source of truth for what a request or
   a tool call looks like in each dialect. If a format is not covered, extend Langertha and pin
-  the new version in `cpanfile` — do not hand-roll a parser in the proxy. Say clearly when a
+  the new version in `cpanfile` (core card, pin: skill `langertha-coordination`) — do not hand-roll a parser in the proxy. Say clearly when a
   change needs a Langertha release first; that is a legitimate answer, not a failure.
 - **One upstream call.** Everything is translated into the OpenAI call Skeid forwards. A
   second upstream code path is an architecture change and needs an ADR, not a branch.

@@ -23,6 +23,35 @@ Usage accounting, pricing, usage stores → `skeid-usage`. The wire (`Protocol*`
 `skeid-protocols`; `::Proxy::RelayContent` (upstream body relayed as raw bytes, skeid #30),
 `::Proxy::Realtime` (one realtime session, ADR 0029) → `skeid-relay-routes`.
 
+## Where things live
+
+- `lib/Langertha/Skeid.pm` — everything in the rules below: nodes, `route_plan`/`pick_node`,
+  `start_request`/`finish_request`, config and reload, pricing, `record_usage`, the dispatch.
+- `::Proxy` — routes, auth, handlers, upstream I/O. `::Proxy::Linger` closes a connection whose
+  peer still sends without resetting it; `::OpenAPI` builds the description from the route table
+  (ADR 0025), `::SwaggerUI` fetches its assets on first use, never shipped.
+- `::Protocol` (shared helpers, manifest face) with `::Protocol::Anthropic`/`::Ollama` (+ `::Stream`)
+  translated, and `::Audio`, `::Rerank`, `::Documents`, `::MCP`, `::Realtime`, `::RawBody`,
+  `::Refusal` relayed or shared by the routes — owners in the skills above.
+- `::Rate` (a policy's request rate: shape, whether one rate fits within another),
+  `::CustomerSource` (+ `::DBI`: customer keys from a database view, ADR 0026) and `::NodeFiles`
+  (nodes from a less trusted second file, checked against the main config, ADR 0031) — skill
+  `skeid-routing`. Backends live under `::UsageStore::` (`JsonLog`, `DBI`), schemas in
+  `share/sql/usage_events.<backend>.sql`.
+- `bin/skeid`: `serve`, `usage`, `usage-purge`, `keyid`, `pack`.
+
+## Seams a deployment overrides
+
+- **Dispatch hooks** (ADR 0030, `skeid_class` / `serve --class`): a `Langertha::Skeid` subclass
+  overrides `route_plan`, `pick_node` (or `pick_node_p` when the answer comes from outside the
+  process), `start_request`, `finish_request`, under `dispatch_hooks_version`. The defaults are
+  Routing and Admission; an override keeps the `start`/`finish` pairing and never blocks.
+- **Filter** (ADR 0035, `filter:`, `filter_request_p`): asked after the pick, for nodes carrying a
+  filter tag; answers `pass`, `replace`, `local` or `refuse`, fails closed. `::Filter` is the seam
+  (the answer checked, texts put back), `::Filter::HTTP` is the shipped filter (POSTs the context to a service), `::Filter::Restore` translates the answer back.
+  Skeid knows texts and spans, never what they mean. Wire handling → `skeid-protocols`.
+- Both ADRs are *proposed, implemented* — read them before widening either seam.
+
 ## Rules
 
 - **Routing and admission are two steps; both can fail.** `route.next` picks a node;

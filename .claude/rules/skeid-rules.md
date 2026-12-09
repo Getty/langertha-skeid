@@ -13,7 +13,13 @@ plane and `Proxy.pm` calls into most of it — read the callers before adding be
 
 ## Agent team
 
-The lane table lives in `CLAUDE.md`. Read-only research, audit or gap analysis goes to
+The lane table lives in `CLAUDE.md`. Questions about what providers or Langertha core accept
+(engines, `chat_f`, `supports`, tools/MCP) go to `langertha-llm-advisor`, the shared read-only
+advisor from skilletor source `langertha` — it advises, changes nothing; installed copies are
+skilletor's, not edited here. Family facts (core owns formats, the core board, pins, release
+order): skill `langertha-coordination`.
+
+Read-only research, audit or gap analysis goes to
 `skeid-worker` ("read-only, change nothing"). The orchestrator's non-behavioral docs here are
 `README.md`, `CONTEXT.md`, ADRs and `docs/`.
 

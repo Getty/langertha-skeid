@@ -49,4 +49,4 @@ with its translator (`manifest_endpoint`; OpenAI's in `Langertha::Skeid::Protoco
 `Langertha::ToolChoice` own every format's tool shape, including Hermes-style
 `<tool_call>{…}</tool_call>` recovery from plain text (`ToolCall->extract_hermes_from_text`).
 Never hand-roll a parser here — extend Langertha and pin the new `Langertha` version in
-`cpanfile`.
+`cpanfile` (core card and pin: skill `langertha-coordination`).

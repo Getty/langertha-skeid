@@ -28,6 +28,9 @@ principle is a shared house rule (bundle `getty-cpan-dist@getty`), the lane is i
 | Write/extend tests (`Test::Mojo`, fake upstream, usage stores) | `skeid-proxy-test-writer` |
 | Measure TTFT / throughput, run `bench/`, NYTProf profiling, compare against other proxies | `skeid-perf-tester` |
 | Commits, `Changes`, card → done, pre-release audit | `skeid-release-manager` |
+| Read-only advice on what LLM providers and Langertha core accept (engines, `chat_f`, `supports`, tools/MCP) before a plan or ADR; changes nothing | `langertha-llm-advisor` (shared agent from skilletor source `langertha`) |
+
+Work that touches Langertha core or a sibling repo (dependency direction, a card on the core board, pins, release order): skill `langertha-coordination`; it is not restated here.
 
 The agents carry their skills via `skills:` (see `.claude/agents/`); the main agent
 delegates rather than loading them. Repo-owned skill sources live under
@@ -38,15 +41,18 @@ delegates rather than loading them. Repo-owned skill sources live under
 ```
 lib/Langertha/Skeid.pm            control plane: config, nodes, routing, admission, usage, pricing
 lib/Langertha/Skeid/Proxy.pm      Mojolicious app: routes, auth, protocol handlers, upstream I/O
-lib/Langertha/Skeid/Proxy/        RelayContent: upstream body relayed as raw bytes
+lib/Langertha/Skeid/Proxy/        RelayContent (upstream body as raw bytes), Realtime session, Linger
 lib/Langertha/Skeid/Protocol.pm   shared translation helpers, OpenAI manifest face
 lib/Langertha/Skeid/Protocol/     wire-format translation (Anthropic, Ollama <-> OpenAI, + ::Stream)
 lib/Langertha/Skeid/UsageStore*   usage store factory; backends JsonLog, DBI (sqlite/postgresql)
 lib/Langertha/Skeid/CapacityProbe*  capacity probes: Prometheus, Registry, Custom
 lib/Langertha/Skeid/Registry.pm   signed Skeid-to-Skeid snapshot (ADR 0017)
+lib/Langertha/Skeid/Filter*       filter seam (ADR 0035): ::HTTP filter, ::Restore
+lib/Langertha/Skeid/CustomerSource*  customer keys from a database view; Rate, NodeFiles (nodes from a second file)
+lib/Langertha/Skeid/OpenAPI.pm    OpenAPI description from the route table; SwaggerUI.pm
 lib/Langertha/Skeid/Secret.pm     constant-time compare for keys, tokens, signatures
 lib/Langertha/Skeid/KeyBroker.pm  key resolution contract; ::OpenBao is the implementation
-bin/skeid                         `serve`, `usage` and `keyid` CLI
+bin/skeid                         `serve`, `usage`, `usage-purge`, `keyid`, `pack` CLI
 share/sql/                        usage_events schema per backend
 examples/service/                 OpenBao + PostgreSQL + Skeid compose stack
 bench/                            C fake-LLM server + measuring client (not shipped to CPAN)

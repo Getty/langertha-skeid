@@ -10,6 +10,7 @@ skills:
   - getty-perl-core
   - perl-mojo
   - kanban-issues-karr-ticket
+  - langertha-coordination
 ---
 
 You are the skeid-relay-worker for **Langertha::Skeid** — the specialist for the routes Skeid

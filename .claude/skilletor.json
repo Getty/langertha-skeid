@@ -1,16 +1,22 @@
 {
   "sources": {
     "getty": {
-      "git": "https://github.com/Getty/skills"
+      "git": "https://github.com/Getty/skills.git",
+      "ref": "main"
     },
     "karr": {
-      "git": "https://github.com/Getty/karr.git"
+      "git": "https://github.com/Getty/karr.git",
+      "ref": "main"
     },
     "langertha": {
-      "git": "https://github.com/Getty/langertha"
+      "git": "https://github.com/Getty/langertha.git",
+      "ref": "main"
     }
   },
   "install": {
+    "agents": [
+      "langertha-llm-advisor@langertha"
+    ],
     "skills": [
       "getty-git-commit-style@getty",
       "getty-git-usage@getty",
@@ -21,7 +27,8 @@
       "kanban-issues-karr-ticket@karr",
       "perl-ai-langertha@langertha",
       "perl-mojo@getty",
-      "docker@getty"
+      "docker@getty",
+      "langertha-coordination@langertha"
     ],
     "bundles": [
       "getty-cpan-dist@getty"
