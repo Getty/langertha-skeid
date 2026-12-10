@@ -1,0 +1,32 @@
+---
+class: standard
+created: 2026-11-26T14:20:32Z
+id: 143
+priority: medium
+started: 2026-12-10T04:26:44Z
+status: review
+tags:
+- usage
+title: 'Usage event: node_kind (gpm, forward, static) like finish_reason/ttft_ms/correlation_id
+  (k121)'
+updated: 2026-12-10T06:33:40Z
+---
+
+From platform#275 (cai-platform). The usage contract (cai-gpm docs/vertrag/nutzung.md, section node_kind) lists four per-request fields; the usage event already carries finish_reason, ttft_ms and correlation_id (k121), but not node_kind.
+
+Wanted: node_kind on every usage event that has a node:
+- gpm: the node came from the GPM node list (id starts with gpm-), also static engines the GPM publishes;
+- forward: forwarded to another Skeid (node_id starts with org-skeid-);
+- static: the node is configured directly in Skeid;
+- absent: no node (request dropped before routing).
+node_kind and the id prefix must agree.
+
+The platform reads it tolerantly (unknown value = empty) and will then count forwarded rows and ttft_ms by node_kind instead of the prefix.
+
+2026-12-10 maintainer decision: no prefix rule in Skeid. A generic node field (node_kind) set in the config or by the node source and copied unchanged into the usage event; default static for a configured node. The platform sets gpm / forward on the nodes it publishes.
+
+2026-12-10 04:59 Done: node field node_kind (1-32 of [A-Za-z0-9._-], kept as is, case included; absent/empty = static; anything else croaks / rejects a node-file node as 'invalid'). Skeid->normalize_node_kind; add_node stores it (config, reload, nodes.add, POST /skeid/nodes); NodeFiles allows the field. Proxy stashes the admitted node's node_kind at request.start and _record_usage_event adds it only when the event has a node_id; record_usage copies it; DBI @ADDED_COLUMNS + @EVENT_COLUMNS (spool follows), share/sql both schemas, jsonlog writes as is. Choice (mine): node-file nodes without the field default to static as well - no special case. Regression test t/110-usage-node-kind.t (red before: 16/32 failed + died; green after, 42 tests). Also found: CONTEXT.md already defines 'Node kind' as the 'kind' field (chat/documents) - the new node_kind needs its own CONTEXT.md entry that tells the two apart; skill skeid-usage needs a line for node_kind. A subclass pick_node that returns a node without node_kind records none.
+
+2026-12-10 06:31 2026-12-10: committed together with the unfinished k142 as WIP 2d4c571 on branch wip-k142-k143 (pushed), not on main. t/110 green. CONTEXT.md entry 'Node origin (node_kind)' written. Still owed: a node_kind line in skill skeid-usage. Lands on main with k142.
+
+2026-12-10 06:33 2026-12-10: the WIP commit is now on main as 932f9a8 (pushed, maintainer's call); branch wip-k142-k143 deleted. main is red until k142 is finished (see the previous note).
