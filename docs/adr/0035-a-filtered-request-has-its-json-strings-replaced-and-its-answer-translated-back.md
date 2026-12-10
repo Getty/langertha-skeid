@@ -1,6 +1,6 @@
 # ADR 0035 — A filtered request has its JSON strings replaced, and its answer translated back
 
-- Status: proposed — implemented (skeid k118), for the maintainer to accept
+- Status: accepted — implemented (skeid k118), accepted by the maintainer 2026-12-10
 - Date: 2026-11-25
 - Tags: protocols, filter, privacy, proxy, streaming, usage, architecture
 

@@ -1,6 +1,6 @@
 # ADR 0030 — A deployment carries its dispatch logic in its own Skeid class, and may pack it into one file
 
-- Status: proposed — implemented (skeid k111), for the maintainer to accept
+- Status: accepted — implemented (skeid k111), accepted by the maintainer 2026-12-10
 - Date: 2026-11-25
 - Tags: architecture, routing, admission, deployment, packaging
 

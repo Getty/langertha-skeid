@@ -497,7 +497,7 @@ _Avoid_: hot reload, restart, refresh.
 **Skeid class** (`skeid_class`, `skeid serve --class`):
 A deployment's own `Langertha::Skeid` subclass that carries its routing logic — ask a GPU
 manager where a model is loaded, refuse a full card — by overriding **Dispatch hooks**, instead
-of growing a config key in Skeid (ADR 0030, proposed). Chosen once at start; a reload keeps it.
+of growing a config key in Skeid (ADR 0030). Chosen once at start; a reload keeps it.
 _Avoid_: plugin, extension, driver.
 
 **Dispatch hook**:

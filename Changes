@@ -11,7 +11,7 @@ Revision history for Langertha-Skeid
       the pricing cache rates is gone: the manifest route answers 404 only
       when the manifest is disabled, and pricing cache rates are always
       applied.
-    - Filter seam (ADR 0035, proposed): a filter: section (url, token_env,
+    - Filter seam (ADR 0035): a filter: section (url, token_env,
       timeout_ms, when, organization, pass_headers) or a class overriding
       filter_request_p is asked after the node pick, for nodes carrying a
       `when` tag. It may pass, replace texts, keep the request local or
@@ -55,7 +55,7 @@ Revision history for Langertha-Skeid
     - openapi.cache_dir takes a Windows path with its drive (C:\...) as the
       absolute path it is; the config refused it for not starting with a
       slash.
-    - A deployment's own Skeid class (ADR 0030, proposed): documented dispatch
+    - A deployment's own Skeid class (ADR 0030): documented dispatch
       hooks, version 1 (route_plan, pick_node, pick_node_p, start_request,
       finish_request). An asynchronous pick_node_p is used only by a class
       that overrides it; a rejected pick answers 502 and admits nothing.
