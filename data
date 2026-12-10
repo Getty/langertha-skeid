@@ -1,0 +1,23 @@
+---
+claimed_at: 2026-12-10T04:54:58Z
+claimed_by: skeid-worker-153
+class: standard
+completed: 2026-12-10T04:54:58Z
+created: 2026-12-09T23:54:18Z
+id: 153
+priority: low
+started: 2026-12-10T04:02:50Z
+status: done
+tags:
+- errors
+title: 'Proxy: !ref($err) branch records rejected for a Langertha::Error (core 0.600)'
+updated: 2026-12-10T04:54:58Z
+---
+
+From the core k389 review (2026-12-09). Core 0.600 throws Langertha::Error objects (stringify to the old text) for failed provider calls. lib/Langertha/Skeid/Proxy.pm around line 2583 branches on !ref($err); a user filter failing with a Langertha::Error would now take the other branch and be recorded as rejected. Check and treat a Langertha::Error like the string it stringifies to, or read its kind.
+
+2026-12-10 04:08 Core tree (../langertha, $VERSION 0.507, not 0.600) has Langertha::Error: overloaded '""' -> as_string = message.location (the old die text), has kind. Installed Langertha is 0.505 (cpanfile pins 0.506) and has no Langertha::Error. Fix in Proxy.pm filter rejection handler: a blessed Langertha::Error is stringified before the existing !ref + 200-char check (isa on the class name, no load). Other ref branches in Proxy.pm/Skeid.pm (skeid_class load_class at ~591, _upstream_error_message, finish_reason checks) examine JSON data or Mojo::Loader results, not thrown errors: not the same pattern, untouched. Regression test t/107-filter-rejected-error.t, red before the fix (1/42, warning said 'rejected'), green after; also green with -I core tree.
+
+2026-12-10 04:16 Done. Proxy.pm filter rejection handler: a blessed Langertha::Error is stringified before the existing !ref/200-char check (isa by name, no core load, no dependency). Regression test t/109-filter-rejected-error.t (renamed from 107: another agent took 107 for k-chat-unknown-fields): 7 cases incl. stand-in Langertha::Error, long one capped, other refs/objects/undef stay 'rejected', slot freed each time. Red before fix (1/42), green after; green with -I core tree (real Langertha::Error loaded). prove -lr t/: 126 files, 6790 tests, PASS (950/951 live suites skipped: env unset). Also found: installed Langertha 0.505 < cpanfile pin 0.506; core tree is 0.507, not 0.600 as the card title says. No other !ref($err) branch on a thrown error in Proxy.pm/Skeid.pm.
+
+Committed in ec93109
