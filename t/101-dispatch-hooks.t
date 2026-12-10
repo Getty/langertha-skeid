@@ -14,6 +14,7 @@ use Scalar::Util qw(weaken);
 use Langertha::Skeid;
 use Langertha::Skeid::Proxy;
 use Test::Skeid::Dispatch;
+use Test::Skeid::Util qw( run_until );
 
 # The dispatch hooks (ADR 0030): a deployment's own class overrides plan, pick, admit/refuse and
 # on-finish, and they change routing in the proxy; an asynchronous pick (pick_node_p) may wait on
@@ -123,21 +124,6 @@ sub paired {
   is $m->{inflight}, 0, "$name: $id holds no slot";
   is $m->{ok} + $m->{error} + ($m->{aborted} // 0) + ($m->{rejected} // 0), $m->{started},
     "$name: every start of $id has its finish";
-}
-
-sub run_until {
-  my ($cond, $max) = @_;
-  return 1 if $cond->();
-  my $met = 0;
-  my $guard = Mojo::IOLoop->timer(($max // 2) => sub { Mojo::IOLoop->stop });
-  my $poll = Mojo::IOLoop->recurring(0.005 => sub {
-    return unless $cond->();
-    $met = 1;
-    Mojo::IOLoop->stop;
-  });
-  Mojo::IOLoop->start;
-  Mojo::IOLoop->remove($_) for $guard, $poll;
-  return $met;
 }
 
 sub run_for {

@@ -125,7 +125,8 @@ sub source_cfg {
     relation => 'skeid.customer_keys', refresh_interval_s => 60, connect_timeout_s => 3, %extra };
 }
 
-sub wait_until {
+# Not Test::Skeid::Util::wait_until: this one answers how many seconds the condition took, or undef.
+sub wait_elapsed {
   my ($cond, $max) = @_;
   my $t0  = time;
   my $end = $t0 + ($max // 5);
@@ -198,7 +199,7 @@ sub backends {
     store_usage_event      => sub { { ok => 1 } },
   );
   $skeid->start_customer_source;
-  ok defined wait_until(sub { $skeid->client_key_allowed($ID{alice}) }, 15),
+  ok defined wait_elapsed(sub { $skeid->client_key_allowed($ID{alice}) }, 15),
     'the real fetcher loads the keys from PostgreSQL';
   ok $skeid->client_key_allowed($ID{bob}), 'both live keys are in force';
   ok !$skeid->client_key_allowed($ID{carol}), 'the revoked one is not';
@@ -207,19 +208,19 @@ sub backends {
   ok $st->{ok}, 'status ok';
 
   # The LISTEN child has to be up before a NOTIFY means anything.
-  ok defined wait_until(sub { backends() >= 2 }, 10), 'a listener connection exists next to the fetches'
+  ok defined wait_elapsed(sub { backends() >= 2 }, 10), 'a listener connection exists next to the fetches'
     or diag 'backends: ' . backends();
   sleep 1;
 
   # 2. NOTIFY -> refresh, far below the 4 s poll.
   add_key('dave');
-  my $lat = wait_until(sub { $skeid->client_key_allowed($ID{dave}) }, 6);
+  my $lat = wait_elapsed(sub { $skeid->client_key_allowed($ID{dave}) }, 6);
   ok defined($lat) && $lat < 2, 'an inserted key is let in by NOTIFY, well under the poll interval'
     or diag 'latency: ' . ($lat // 'never');
   diag sprintf 'NOTIFY -> key in force: %.0f ms (poll interval 4000 ms)', 1000 * ($lat // -1);
 
   revoke('dave');
-  my $rev = wait_until(sub { !$skeid->client_key_allowed($ID{dave}) }, 6);
+  my $rev = wait_elapsed(sub { !$skeid->client_key_allowed($ID{dave}) }, 6);
   ok defined($rev) && $rev < 2, 'a revoked key is refused by NOTIFY, well under the poll interval'
     or diag 'latency: ' . ($rev // 'never');
   diag sprintf 'revocation latency (commit -> refused): %.0f ms', 1000 * ($rev // -1);
@@ -232,16 +233,16 @@ sub backends {
   cmp_ok $killed, '>=', 1, "pg_terminate_backend hit $killed Skeid connection(s)";
   ok $skeid->client_key_allowed($ID{alice}), 'keys stay in force right after the connection is killed';
   $db->do('UPDATE console.api_keys SET revoked_at = NULL WHERE key_id = ?', undef, $ID{carol});
-  my $back = wait_until(sub { $skeid->client_key_allowed($ID{carol}) }, 12);
+  my $back = wait_elapsed(sub { $skeid->client_key_allowed($ID{carol}) }, 12);
   ok defined $back, 'a change after the kill is picked up (reconnect)' or diag 'never';
   diag sprintf 'change after pg_terminate_backend picked up after %.1f s', $back // -1;
-  ok defined wait_until(sub { $skeid->customer_source_status->{ok} }, 5), 'status ok again';
+  ok defined wait_elapsed(sub { $skeid->customer_source_status->{ok} }, 5), 'status ok again';
 
   # The listener is back too: a NOTIFY is quick again.
-  ok defined wait_until(sub { backends() >= 2 }, 10), 'the listener reconnected';
+  ok defined wait_elapsed(sub { backends() >= 2 }, 10), 'the listener reconnected';
   sleep 1;
   revoke('carol');
-  my $rev2 = wait_until(sub { !$skeid->client_key_allowed($ID{carol}) }, 6);
+  my $rev2 = wait_elapsed(sub { !$skeid->client_key_allowed($ID{carol}) }, 6);
   ok defined($rev2) && $rev2 < 2, 'NOTIFY works again after the reconnect'
     or diag 'latency: ' . ($rev2 // 'never');
   diag sprintf 'revocation after reconnect: %.0f ms', 1000 * ($rev2 // -1);
@@ -250,7 +251,7 @@ sub backends {
   $adm->do("ALTER DATABASE $DB WITH ALLOW_CONNECTIONS false");
   $adm->do('SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = ' . $adm->quote($DB)
     . ' AND usename = ' . $adm->quote($READER));
-  my $down = wait_until(sub { !$skeid->customer_source_status->{ok} }, 12);
+  my $down = wait_elapsed(sub { !$skeid->customer_source_status->{ok} }, 12);
   ok defined $down, 'the status turns to not ok during the outage';
   diag sprintf 'outage visible in status after %.1f s', $down // -1;
   $st = $skeid->customer_source_status;
@@ -260,7 +261,7 @@ sub backends {
   ok !$skeid->client_key_allowed($ID{carol}), 'and is the state before the outage';
   unlike($st->{error} // '', qr/\Q$READER_PW\E/, 'the error carries no password');
   $adm->do("ALTER DATABASE $DB WITH ALLOW_CONNECTIONS true");
-  my $heal = wait_until(sub { $skeid->customer_source_status->{ok} }, 15);
+  my $heal = wait_elapsed(sub { $skeid->customer_source_status->{ok} }, 15);
   ok defined $heal, 'the source recovers when the database accepts connections again';
   diag sprintf 'recovered after %.1f s', $heal // -1;
   is $skeid->customer_source_status->{failures}, 0, 'with the failure count reset';
@@ -336,7 +337,7 @@ SKIP: {
   is $status->($KEY{dave}), 401, 'a revoked key is refused';
 
   # Each worker has its own listener: at least three idle connections of the Skeid role.
-  my $listeners = wait_until(sub { backends() >= 3 }, 15);
+  my $listeners = wait_elapsed(sub { backends() >= 3 }, 15);
   ok defined $listeners, 'every worker holds its own database connection(s)'
     or diag 'backends: ' . backends();
 
@@ -370,7 +371,7 @@ SKIP: {
   }
   unless ($dead) { kill 'KILL', $pid; waitpid($pid, 0) }
   ok $dead, 'skeid serve stops on SIGQUIT';
-  ok defined wait_until(sub { backends() == 0 }, 10), 'and leaves no database connection behind'
+  ok defined wait_elapsed(sub { backends() == 0 }, 10), 'and leaves no database connection behind'
     or diag 'backends: ' . backends();
 }
 

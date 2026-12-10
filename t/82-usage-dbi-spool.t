@@ -1,6 +1,8 @@
 #!/usr/bin/env perl
 use strict;
 use warnings;
+use FindBin;
+use lib "$FindBin::Bin/lib";
 use Test::More;
 use File::Temp qw(tempdir);
 use File::Spec;
@@ -10,6 +12,7 @@ use Test::File::ShareDir -share => {
   -dist => { 'Langertha-Skeid' => 'share' },
 };
 use Langertha::Skeid;
+use Test::Skeid::Util qw( run_until );
 use Langertha::Skeid::UsageStore;
 use Langertha::Skeid::UsageStore::DBI;
 
@@ -132,15 +135,6 @@ sub in_loop {
   Mojo::IOLoop->next_tick(sub { @r = $code->(); Mojo::IOLoop->stop });
   Mojo::IOLoop->start;
   return wantarray ? @r : $r[0];
-}
-
-sub run_until {
-  my ($cond, $seconds) = @_;
-  my $guard = Mojo::IOLoop->timer($seconds => sub { Mojo::IOLoop->stop });
-  my $poll = Mojo::IOLoop->recurring(0.01 => sub { Mojo::IOLoop->stop if $cond->() });
-  Mojo::IOLoop->start;
-  Mojo::IOLoop->remove($_) for $guard, $poll;
-  return $cond->();
 }
 
 # --- (a) + (f) synchronous store: spooled, not lost, columns only, no secret ----------------------

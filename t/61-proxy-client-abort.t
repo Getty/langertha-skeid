@@ -11,7 +11,7 @@ use Scalar::Util qw(weaken);
 use Langertha::Skeid;
 use Langertha::Skeid::KeyBroker;
 use Langertha::Skeid::Proxy;
-use Test::Skeid::Util qw( near );
+use Test::Skeid::Util qw( near run_until );
 
 # A client that hangs up before its answer is complete is an exit path like any other: the
 # request stops waiting for capacity, the upstream call it caused is cancelled, the slot it took
@@ -171,23 +171,6 @@ sub add_node {
     model   => $model,
     pricing => { input_per_million => 3, output_per_million => 15 },
   });
-}
-
-# Runs the loop until $cond holds. The guard only bounds a failing run; a passing one returns on
-# the first poll that sees the condition.
-sub run_until {
-  my ($cond, $max) = @_;
-  return 1 if $cond->();
-  my $met = 0;
-  my $guard = Mojo::IOLoop->timer(($max // 2) => sub { Mojo::IOLoop->stop });
-  my $poll = Mojo::IOLoop->recurring(0.005 => sub {
-    return unless $cond->();
-    $met = 1;
-    Mojo::IOLoop->stop;
-  });
-  Mojo::IOLoop->start;
-  Mojo::IOLoop->remove($_) for $guard, $poll;
-  return $met;
 }
 
 # Runs the loop for a fixed, short window: for showing that something did not happen.

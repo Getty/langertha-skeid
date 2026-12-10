@@ -1,10 +1,13 @@
 #!/usr/bin/env perl
 use strict;
 use warnings;
+use FindBin;
+use lib "$FindBin::Bin/lib";
 use Test::More;
 use Test::Mojo;
 use Mojo::IOLoop;
 use Langertha::Skeid;
+use Test::Skeid::Util qw( settle );
 use Langertha::Skeid::Proxy;
 use Langertha::Skeid::Protocol::Anthropic::Stream;
 
@@ -75,11 +78,6 @@ my %FACE = (
     body => sub { { model => $_[0], stream => $_[1] ? \1 : \0, messages => [{ role => 'user', content => 'hi' }] } } },
 );
 
-sub settle {
-  Mojo::IOLoop->timer(0.1 => sub { Mojo::IOLoop->stop });
-  Mojo::IOLoop->start;
-}
-
 # Runs a request and checks the header against the usage event it produced.
 sub check {
   my ($label, $tx, $code, %o) = @_;
@@ -88,7 +86,7 @@ sub check {
   ok defined($id) && length($id), "$label: x-request-id is returned";
   isnt $id, 'from-the-upstream', "$label: not the upstream's id";
   is $id, $o{expect}, "$label: the client's own id is kept" if $o{expect};
-  settle();
+  settle(0.1);
   if (!$o{no_event}) {
     is scalar(@usage), 1, "$label: one usage event" or diag explain \@usage;
     is $usage[0]{request_id}, $id, "$label: the usage event carries the same id" if @usage;
@@ -142,7 +140,7 @@ $DIE_STREAM = 0;
 $store_ok = 0;
 $t->post_ok('/v1/chat/completions' => json => $FACE{openai}{body}->('m', 0));
 my $rid = $t->tx->res->headers->header('x-request-id');
-settle();
+settle(0.1);
 my ($lost) = grep { /usage event lost/ } @log;
 ok defined($rid) && length($rid), 'lost event: the client got an id';
 like $lost // '', qr/request_id=\Q$rid\E\b/, 'lost event: the log line names that id';

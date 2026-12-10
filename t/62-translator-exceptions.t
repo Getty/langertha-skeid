@@ -1,10 +1,13 @@
 #!/usr/bin/env perl
 use strict;
 use warnings;
+use FindBin;
+use lib "$FindBin::Bin/lib";
 use Test::More;
 use Test::Mojo;
 use Mojo::IOLoop;
 use Langertha::Skeid;
+use Test::Skeid::Util qw( run_until );
 use Langertha::Skeid::Proxy;
 use Langertha::Skeid::Protocol::Anthropic;
 use Langertha::Skeid::Protocol::Anthropic::Stream;
@@ -99,17 +102,9 @@ sub reset_state {
   $upstream = { frames_written => 0, hung_up => 0, finished => 0 };
 }
 
-sub settle {
-  my ($cond) = @_;
-  my $guard = Mojo::IOLoop->timer(1.5 => sub { Mojo::IOLoop->stop });
-  my $poll = Mojo::IOLoop->recurring(0.01 => sub { Mojo::IOLoop->stop if $cond->() });
-  Mojo::IOLoop->start unless $cond->();
-  Mojo::IOLoop->remove($_) for $guard, $poll;
-}
-
 sub failed_once {
   my ($name) = @_;
-  settle(sub { @usage >= 1 });
+  run_until(sub { @usage >= 1 }, 1.5);
   Mojo::IOLoop->timer(0.05 => sub { Mojo::IOLoop->stop });
   Mojo::IOLoop->start;
   is scalar(@usage), 1, "$name: one usage event";
@@ -158,7 +153,7 @@ for my $face (sort keys %FACE) {
     $t->json_has('/error', "$face stream, first frame: Ollama's error");
   }
   failed_once("$face stream, first frame");
-  settle(sub { $upstream->{hung_up} });
+  run_until(sub { $upstream->{hung_up} }, 1.5);
   ok $upstream->{hung_up}, "$face stream, first frame: the upstream was cancelled";
   cmp_ok $upstream->{frames_written}, '<', 8, "$face stream, first frame: it did not run to its end";
 
@@ -174,7 +169,7 @@ for my $face (sort keys %FACE) {
   }
   unlike $body, qr/sk-secret-123/, "$face stream, later frame: the exception stays out";
   failed_once("$face stream, later frame");
-  settle(sub { $upstream->{hung_up} });
+  run_until(sub { $upstream->{hung_up} }, 1.5);
   ok $upstream->{hung_up}, "$face stream, later frame: the upstream was cancelled";
   cmp_ok $upstream->{frames_written}, '<', 8, "$face stream, later frame: it did not run to its end";
 }

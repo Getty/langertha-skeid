@@ -1,11 +1,14 @@
 #!/usr/bin/env perl
 use strict;
 use warnings;
+use FindBin;
+use lib "$FindBin::Bin/lib";
 use Test::More;
 use Test::Mojo;
 use Mojo::IOLoop;
 use File::Temp qw( tempfile );
 use Langertha::Skeid;
+use Test::Skeid::Util qw( settle );
 use Langertha::Skeid::Proxy;
 
 # Client authentication (skeid k90). With a client_auth section, the client routes let in only
@@ -50,11 +53,6 @@ my @ROUTES = (
 my $UPSTREAM_CALLS = 0;
 my @USAGE;
 my @LOG;
-
-sub settle {
-  Mojo::IOLoop->timer(0.05 => sub { Mojo::IOLoop->stop });
-  Mojo::IOLoop->start;
-}
 
 # A proxy over a Skeid built from %opts, with one node whose upstream is mounted on the same app
 # (outside the client routes, so the gate never sees it) and counts every call it gets.

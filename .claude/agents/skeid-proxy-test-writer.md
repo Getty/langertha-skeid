@@ -34,6 +34,10 @@ House test rules:
 - The pairing invariant is worth explicit tests: a request that errors upstream, times out, or
   is refused admission must still leave `inflight` back at its starting value.
 - Fixtures use obviously-fake keys (`sk-test-…`). Never a redacted real one.
+- Waiting on the event loop, comparing costs and posting JSON use `t/lib/Test/Skeid/Util.pm`
+  (`settle`, `run_until`, `wait_until`, `near`, `post_json`); a new test imports them, never pastes
+  a copy. Read an older test's own helper before swapping it: some have another signature or
+  return value.
 
 Existing suite: `t/00-load.t` … `t/22-key-broker.t`. Follow their style and numbering. Verify
 with `prove -lr t/` — recursive; plain `prove -l t/` silently skips subdirectories — and report
