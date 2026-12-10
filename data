@@ -1,0 +1,24 @@
+---
+claimed_at: 2026-12-10T04:54:38Z
+claimed_by: skeid-worker-150
+class: standard
+completed: 2026-12-10T04:54:38Z
+created: 2026-12-01T03:34:44Z
+id: 150
+priority: low
+started: 2026-12-10T04:02:39Z
+status: done
+tags:
+- performance
+- cli
+title: 'bin/skeid: load Proxy only for serve, not for keyid/usage/capabilities/usage-purge'
+updated: 2026-12-10T04:54:38Z
+---
+
+From the k147 review: since Protocol/Ollama/Stream.pm loads Langertha::Engine::OpenAIBase at the top (deliberate: the old lazy load blocked the event loop on the request path), every process that loads Langertha::Skeid::Proxy costs ~75% more CPU to start (369 -> 507 modules, about 4 s -> 7.3 s CPU on a loaded box; the ratio is what counts). bin/skeid:16 loads Proxy unconditionally, so keyid, usage, capabilities and usage-purge pay for it. Load Proxy only for serve (or move the subcommand code out of Proxy). Related core idea: a lighter tool-delta parser that does not need OpenAIBase.
+
+2026-12-10 04:09 Proxy now loads in _skeid_class (outside its eval), the only path serve and pack take into Proxy; the top-level use is gone. No other subcommand calls Proxy. Modules at exit: keyid/capabilities 510->354, usage 513->357, usage-purge 512->356; serve/pack unchanged at 510. keyid CPU ~1.8s -> ~0.85s user. Output and exit codes of 12 invocations identical before/after. Regression test t/108-cli-light-commands.t (red on old bin, green now). Full suite running.
+
+2026-12-10 04:13 Done: bin/skeid drops the top-level use Langertha::Skeid::Proxy; _skeid_class requires it (outside its eval), the path both serve and pack take before touching Proxy. No other subcommand calls Proxy. Modules at exit: keyid/capabilities 510->354, usage 513->357, usage-purge 512->356, serve/pack 510 unchanged; keyid user CPU ~1.8s -> ~0.85s, interleaved runs. Stdout/stderr/exit of 12 invocations identical before/after. New t/108-cli-light-commands.t: 4/9 red on the old bin, 9/9 green now. prove -lr -j4 t/: 127 files, 6799 tests, PASS (skipped: 90-customer-source-postgresql, 950-live-docling, 951-live-speaches -- env unset).
+
+Committed in 328bacb
