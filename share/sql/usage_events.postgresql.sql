@@ -34,7 +34,8 @@ CREATE TABLE IF NOT EXISTS usage_events (
   finish_reason TEXT,
   ttft_ms BIGINT,
   correlation_id TEXT,
-  routed_model TEXT
+  routed_model TEXT,
+  node_kind TEXT
 );
 
 CREATE INDEX IF NOT EXISTS usage_events_created_at_idx ON usage_events(created_at);

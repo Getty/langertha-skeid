@@ -41,7 +41,8 @@ node's position in the file, never with the value that broke it.
 # a URL of the node's choosing, and a custom probe names code.
 my %FIELD = map { $_ => 1 } qw(
   id url model engine weight max_conns healthy tags metadata
-  api_key_env api_key_ref api_key_header kind rerank_format trust
+  api_key_env api_key_ref api_key_header kind rerank_format trust node_kind
+  connect_timeout_ms
 );
 
 =method normalize_config
@@ -197,7 +198,7 @@ host, or credentials in the URL), C<api_key_env>, C<api_key_ref>, C<trust> (the 
 C<trust> other than its entry's), C<key_required> (the entry is external and the node names no
 C<api_key_env> or C<api_key_ref>), C<kind>, C<invalid> (a value
 the main config would refuse too -- an unknown engine or rerank format, a header that is no
-token), so that a broken node of a less trusted file cannot fail the load of the main config.
+token, a C<node_kind> that is none, a C<connect_timeout_ms> that is no positive integer), so that a broken node of a less trusted file cannot fail the load of the main config.
 
 =cut
 
@@ -242,6 +243,8 @@ sub check {
     $skeid->normalize_tags($node->{tags});
     Langertha::Skeid::Protocol::Rerank->normalize_format($node->{rerank_format});
     Langertha::Skeid::Protocol::Documents->normalize_key_header($node->{api_key_header});
+    $skeid->normalize_node_kind($node->{node_kind});
+    $skeid->normalize_connect_timeout_ms($node->{connect_timeout_ms});
     1;
   };
   return undef;

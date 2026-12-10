@@ -9,7 +9,9 @@ use File::Spec;
 use Scalar::Util qw(blessed looks_like_number refaddr reftype weaken);
 use Sys::Hostname ();
 use Time::HiRes ();
+use Mojo::IOLoop;
 use Mojo::Promise;
+use Mojo::URL;
 use YAML::PP;
 use Langertha ();
 use Langertha::Skeid::UsageStore;
@@ -102,6 +104,10 @@ C<content_filter>, C<tool_calls>, C<error> (any failed request) or C<other>, fro
 OpenAI answer whatever face the client spoke; C<length> is the truncated answer an agent fails
 on silently. C<ttft_ms> -- milliseconds from admission to the first token of a streamed answer.
 C<correlation_id> -- the value of the header L</correlation_header> names, unchanged.
+
+C<node_kind> (skeid k143) is the C<node_kind> of the node that took the request, copied as the
+node carries it (C<static> unless the config, a node file or the admin API set another); an
+event without a node has none.
 
 The event of a request the catch-all bent (C<routing.catch_all>, ADR 0033) carries
 C<routed_model>: the catch-all target it was routed under, beside C<requested_model> -- the name
@@ -488,6 +494,8 @@ set by C<skeid serve --workers>).
       kind: documents                  # default chat; a docling-serve node, see below
       api_key_header: X-Api-Key        # default none: the key goes in Authorization: Bearer
       trust: internal                  # default external; see below
+      node_kind: gpm                   # default static; copied into the usage events, see below
+      connect_timeout_ms: 500          # default routing.connect_timeout_ms, else 10 s; see below
 
 An entry without C<id> or C<url> is skipped; one with an unknown C<engine>, C<rerank_format>,
 C<kind> or C<trust>, an C<api_key_header> that is no header name, or an external node without a
@@ -542,6 +550,19 @@ Bearer>: C<X-Api-Key> for docling-serve, which takes no Bearer token. The key so
 (C<api_key_ref>, C<api_key_env>) is unchanged and the client's own credentials are dropped in
 every spelling, as for any node with a key. A name that is no RFC 7230 token fails the load;
 C<Authorization> is the default spelled out.
+
+C<node_kind> is a label for whoever reads the usage events (skeid k143): every event of a
+request the node took carries it unchanged as C<node_kind>. Skeid gives it no meaning and
+derives it from nothing, the id included; whoever adds the node -- this section, a node file,
+C<POST /skeid/nodes> -- sets it. Absent or empty it is C<static>; a value other than 1 to 32 of
+C<[A-Za-z0-9._-]> fails the load.
+
+C<connect_timeout_ms> bounds the connect of this node's upstream connections, nothing else
+(ADR 0036): a positive integer, or the load fails. A connect that fails -- refused, timed out,
+the host not found -- takes the node out of routing in this process until a probe reaches it
+again (L</mark_node_unreachable>); its health is not touched. A model whose matching nodes are
+all unhealthy or unreachable is answered C<503> with C<Retry-After> and a C<node_down> body (see
+L<Langertha::Skeid::Proxy/Node down>), one nobody serves C<503 model_not_found> as before.
 
 =head2 node_files
 
@@ -897,6 +918,7 @@ repeats a URL, a header value or a C<keys> entry.
     trust_key_id_header: false   # default false; see key_id_for_key
     frontend_count: 1            # default 1, at least 1; see frontend_count
     correlation_header: X-Correlation-ID   # default none; see correlation_header
+    connect_timeout_ms: 2000     # default none: 10 s; see connect_timeout_ms
     catch_all:                   # default none; see below
       chat: qwen3.8-flash
       embeddings: qwen3-embedding-4b
@@ -1450,6 +1472,31 @@ sub _build_correlation_header {
   return (defined($name) && length($name)) ? _normalize_correlation_header($name) : undef;
 }
 
+=attr connect_timeout_ms
+
+The connect timeout of every node without a C<connect_timeout_ms> of its own, in milliseconds
+(default none; config C<routing.connect_timeout_ms>, a positive integer). None leaves the user
+agent's, 10 s from L<Langertha::Skeid::Proxy/build_app>. It bounds the connect only, never the
+request: that is C<SKEID_UPSTREAM_TIMEOUT> (ADR 0036). See L</connect_timeout_ms_for>.
+
+=cut
+
+has connect_timeout_ms => (
+  is => 'rw',
+);
+
+=attr reachability_probe_ms
+
+How often an unreachable node is probed, in milliseconds (default 2000). The C<Retry-After> of
+a C<node_down> answer is this in whole seconds, at least 1. See L</mark_node_unreachable>.
+
+=cut
+
+has reachability_probe_ms => (
+  is      => 'ro',
+  default => 2000,
+);
+
 =attr catch_all
 
 Kind of route (C<chat>, C<embeddings>) to the model an unknown model name is routed to (default
@@ -1953,6 +2000,13 @@ has _failures => (
   default => sub { {} },
 );
 
+# The nodes a connect could not reach, by id (ADR 0036): when, why, and the probe timer that
+# looks for them answering again. Runtime state of this process, never Health.
+has _unreachable => (
+  is      => 'ro',
+  default => sub { {} },
+);
+
 # The same shape for requests the client's own fault ended (k99): the registry snapshot's
 # rejected_in_window. Kept apart from _failures so errors_in_window keeps its meaning.
 has _rejections => (
@@ -2023,6 +2077,7 @@ my %ROUTING_SETTINGS = (
   # to nothing.
   frontend_count      => [ frontend_count        => sub { my $n = int(0 + $_[0]); $n < 1 ? 1 : $n } ],
   correlation_header  => [ correlation_header    => \&_normalize_correlation_header ],
+  connect_timeout_ms  => [ connect_timeout_ms    => sub { __PACKAGE__->normalize_connect_timeout_ms($_[0]) } ],
   catch_all           => [ catch_all             => \&_normalize_catch_all ],
 );
 
@@ -2082,7 +2137,7 @@ sub BUILD {
 
 Adds a node, replacing any node with the same id. Takes the fields of a config C<nodes> entry
 and fills in their defaults (see L</nodes>). Returns 1. Croaks without C<id> or C<url>, on an
-unknown C<engine>, C<rerank_format>, C<kind> or C<trust>, on an C<api_key_header> that is no header name, on an external node
+unknown C<engine>, C<rerank_format>, C<kind> or C<trust>, on a C<node_kind> that is none (L</normalize_node_kind>), on an C<api_key_header> that is no header name, on an external node
 that names no key source, and on a C<registry> capacity block that
 L<Langertha::Skeid::CapacityProbe::Registry/validate_config> rejects. The C<nodes.add> function
 and C<POST /skeid/nodes> call it.
@@ -2116,6 +2171,8 @@ sub add_node {
   # header beyond an allowlist and never the client's credential: without a key of its own, the
   # only credential left to send it would be the customer's.
   my $trust = $self->normalize_trust($node{trust});
+  my $node_kind = $self->normalize_node_kind($node{node_kind});
+  my $connect_timeout_ms = $self->normalize_connect_timeout_ms($node{connect_timeout_ms});
   croak "node '$id' is external and names no key source: "
     . 'set api_key_env or api_key_ref, or trust: internal'
     if $trust eq 'external' && !$self->node_has_key_source(\%node);
@@ -2126,6 +2183,8 @@ sub add_node {
   my $tags   = $self->normalize_tags($node{tags});
 
   $self->remove_node($id);
+  # A node added, or added again by a reload, starts reachable (ADR 0036).
+  $self->_forget_unreachable($id);
   push @{$self->nodes}, {
     id          => $id,
     url         => $url,
@@ -2135,6 +2194,9 @@ sub add_node {
     max_conns   => (defined $node{max_conns} ? 0 + $node{max_conns} : 0),
     healthy     => (exists $node{healthy} ? ($node{healthy} ? 1 : 0) : 1),
     trust       => $trust,
+    # A label for whoever reads the usage events (skeid k143): copied into each event of this
+    # node, never read by routing and never derived from the id.
+    node_kind   => $node_kind,
     tags        => $tags,
     metadata    => (ref($node{metadata}) eq 'HASH' ? $node{metadata} : {}),
     (defined($node{api_key_env}) && length($node{api_key_env})
@@ -2158,6 +2220,9 @@ sub add_node {
     (length($key_header) ? (api_key_header => $key_header) : ()),
     # The node file it came from (ADR 0031): such a node never gets the client's credentials.
     (defined($node{node_file}) && length($node{node_file}) ? (node_file => "$node{node_file}") : ()),
+    # The connect timeout of this node's upstream connections (ADR 0036). Absent means
+    # routing.connect_timeout_ms, else the user agent's.
+    (defined($connect_timeout_ms) ? (connect_timeout_ms => $connect_timeout_ms) : ()),
   };
   $self->_bump_inventory;
   return 1;
@@ -2180,6 +2245,41 @@ sub normalize_trust {
   return 'external' unless length $trust;
   return $trust if $trust eq 'internal' || $trust eq 'external';
   croak "unknown node trust '$value': internal or external";
+}
+
+=method normalize_node_kind
+
+  my $node_kind = $skeid->normalize_node_kind($node{node_kind});   # 'static' when absent
+
+A node's C<node_kind> (skeid k143): absent or empty is C<static>, anything else is kept as it
+is, case included, when it is 1 to 32 of C<[A-Za-z0-9._-]>. Croaks on any other value.
+Callable on the class.
+
+=cut
+
+sub normalize_node_kind {
+  my ($self, $value) = @_;
+  return 'static' unless defined($value) && (ref($value) || length($value));
+  croak 'node node_kind must be 1 to 32 of [A-Za-z0-9._-]'
+    if ref($value) || $value !~ /\A[A-Za-z0-9._-]{1,32}\z/;
+  return "$value";
+}
+
+=method normalize_connect_timeout_ms
+
+  my $ms = $skeid->normalize_connect_timeout_ms($node{connect_timeout_ms});   # undef when absent
+
+A connect timeout in milliseconds (ADR 0036): a positive integer, returned as a number;
+C<undef> stays C<undef>. Croaks on any other value. Callable on the class.
+
+=cut
+
+sub normalize_connect_timeout_ms {
+  my ($self, $value) = @_;
+  return undef unless defined $value;
+  croak 'connect_timeout_ms must be a positive integer of milliseconds'
+    if ref($value) || $value !~ /\A[0-9]+\z/ || $value < 1;
+  return 0 + $value;
 }
 
 =method node_has_key_source
@@ -2221,6 +2321,7 @@ sub remove_node {
     $self->forget_capacity($id);
     delete $self->_failures->{$id};
     delete $self->_rejections->{$id};
+    $self->_forget_unreachable($id);
   }
   return $removed ? 1 : 0;
 }
@@ -2379,6 +2480,130 @@ sub set_node_health {
   # the current value changes no inventory and must not reset its round-robin cursors.
   $self->_bump_inventory if $changed;
   return $found;
+}
+
+=method connect_timeout_ms_for
+
+  my $ms = $skeid->connect_timeout_ms_for($node);   # undef: the user agent's own
+
+The connect timeout of a node's upstream connections in milliseconds (ADR 0036): its own
+C<connect_timeout_ms>, else L</connect_timeout_ms>, else C<undef>, which leaves the user agent's.
+
+=cut
+
+sub connect_timeout_ms_for {
+  my ($self, $node) = @_;
+  return $node->{connect_timeout_ms} if ref($node) eq 'HASH' && defined $node->{connect_timeout_ms};
+  return $self->connect_timeout_ms;
+}
+
+=method mark_node_unreachable
+
+  $skeid->mark_node_unreachable('gpu-1', 'Connect timeout');
+
+Takes a node out of routing in this process because a connect to it failed (ADR 0036), until a
+probe reaches it again: every L</reachability_probe_ms> a plain TCP connect to the host and port
+of its C<url>, bounded by its L</connect_timeout_ms_for> (10 s without one), on a
+L<Mojo::IOLoop> timer. The first connect that succeeds makes it eligible again. Health is not
+touched: it stays operator state. Returns 1 when the node exists, else 0; marking a node that is
+already unreachable changes nothing. Removing or adding the node forgets the mark. The
+C<nodes.unreachable> function calls it.
+
+=cut
+
+sub mark_node_unreachable {
+  my ($self, $id, $error) = @_;
+  return 0 unless defined($id) && length($id);
+  return 0 unless grep { ($_->{id} // '') eq $id } @{$self->nodes || []};
+  return 1 if $self->_unreachable->{$id};
+  $self->_unreachable->{$id} = {
+    since => Time::HiRes::time(),
+    (defined($error) && !ref($error) ? (error => "$error") : ()),
+  };
+  $self->_bump_inventory;
+  $self->_schedule_reachability_probe($id);
+  return 1;
+}
+
+=method node_unreachable
+
+  my $state = $skeid->node_unreachable('gpu-1');   # { since, error } or undef
+
+Whether a connect to the node failed and no probe has reached it since (L</mark_node_unreachable>):
+a copy of when and why, or C<undef>.
+
+=cut
+
+sub node_unreachable {
+  my ($self, $id) = @_;
+  my $state = defined($id) ? $self->_unreachable->{$id} : undef;
+  return undef unless $state;
+  return { since => $state->{since}, (defined $state->{error} ? (error => $state->{error}) : ()) };
+}
+
+=method node_down_retry_after_s
+
+  my $seconds = $skeid->node_down_retry_after_s;
+
+The C<Retry-After> of a C<node_down> answer: L</reachability_probe_ms> in whole seconds, rounded
+up, at least 1.
+
+=cut
+
+sub node_down_retry_after_s {
+  my ($self) = @_;
+  my $s = POSIX::ceil((0 + ($self->reachability_probe_ms // 0)) / 1000);
+  return $s < 1 ? 1 : 0 + $s;
+}
+
+sub _schedule_reachability_probe {
+  my ($self, $id) = @_;
+  my $state = $self->_unreachable->{$id} or return;
+  weaken(my $weak = $self);
+  $state->{timer} = Mojo::IOLoop->timer(((0 + $self->reachability_probe_ms) || 2000) / 1000 => sub {
+    $weak->_probe_reachability($id) if $weak;
+  });
+  return;
+}
+
+# One probe of an unreachable node: a TCP connect, nothing sent. A node that is gone meanwhile is
+# forgotten; one that answers is eligible again; one that does not is probed again later.
+sub _probe_reachability {
+  my ($self, $id) = @_;
+  my $state = $self->_unreachable->{$id} or return;
+  delete $state->{timer};
+  my ($node) = grep { ($_->{id} // '') eq $id } @{$self->nodes || []};
+  return $self->_forget_unreachable($id) unless $node;
+
+  my $url  = Mojo::URL->new($node->{url} // '');
+  my $host = $url->host;
+  return $self->_schedule_reachability_probe($id) unless defined($host) && length($host);
+  my $port = $url->port || (lc($url->protocol // '') eq 'https' ? 443 : 80);
+  my $timeout_ms = $self->connect_timeout_ms_for($node) // 10_000;
+
+  weaken(my $weak = $self);
+  $state->{probe} = Mojo::IOLoop->client({ address => $host, port => $port, timeout => $timeout_ms / 1000 } => sub {
+    my ($loop, $err, $stream) = @_;
+    $stream->close if $stream;
+    return unless $weak;
+    # Forgotten or marked anew meanwhile: this answer is about a state that is gone.
+    my $current = $weak->_unreachable->{$id};
+    return unless $current && $current == $state;
+    delete $state->{probe};
+    return $weak->_schedule_reachability_probe($id) if $err;
+    $weak->_forget_unreachable($id);
+    $weak->_bump_inventory;
+    return;
+  });
+  return;
+}
+
+sub _forget_unreachable {
+  my ($self, $id) = @_;
+  my $state = delete $self->_unreachable->{$id} or return 0;
+  Mojo::IOLoop->remove($state->{timer}) if $state->{timer};
+  Mojo::IOLoop->remove($state->{probe}) if $state->{probe};
+  return 1;
 }
 
 # The prompt-cache rates a pricing rule may carry (skeid #28, ADR 0013). Optional: a rule
@@ -3899,6 +4124,7 @@ event when there is no sink.
 The event carries C<created_at>, C<request_id>, C<api_format>, C<endpoint>, C<api_key_id>,
 C<provider>, C<engine>, C<model> (served), C<requested_model> (default C<model>),
 C<routed_model> (only when given: the catch-all target of a bent request), C<node_id>,
+C<node_kind> (only when given: the kind of the node, see L</nodes>),
 C<route_url>, C<status_code>, C<ok>, C<duration_ms>, C<error_type>, C<error_message>, and from
 C<metrics> the token counts (C<input_tokens>, C<output_tokens>, C<total_tokens>,
 C<cached_tokens>, C<cache_write_tokens>), C<tool_calls> and the costs (C<cost_input_usd>,
@@ -4001,6 +4227,10 @@ sub record_usage {
     $event{$field} = "$args{$field}" if defined($args{$field}) && !ref($args{$field});
   }
   $event{ttft_ms} = _num($args{ttft_ms}) if defined $args{ttft_ms};
+  # The kind of the node that took the request (skeid k143), as the node carries it. Optional
+  # like the ones above: an event without a node has none.
+  $event{node_kind} = "$args{node_kind}"
+    if defined($args{node_kind}) && !ref($args{node_kind}) && length($args{node_kind});
   # The catch-all target a bent request was routed under (skeid k129, ADR 0033). Only a bent
   # request has it: an event without the key was not bent.
   $event{routed_model} = "$args{routed_model}"
@@ -4459,14 +4689,17 @@ sub _route_entry {
   # documents selection takes the nodes of its kind whatever they are called (ADR 0028).
   my $kind = $self->_selector_kind(%args);
 
-  my @nodes = grep {
+  my @matching = grep {
     (($_->{kind} // '') eq $kind)
       && (length($kind) || !defined($model) || !length($model) || !defined($_->{model}) || !length($_->{model}) || $_->{model} eq $model)
       && (!defined($engine) || !length($engine) || !defined($_->{engine}) || !length($_->{engine}) || $_->{engine} eq $engine)
-      && (($_->{healthy} // 0) ? 1 : 0)
       && $self->_node_has_tags($_, $tags)
       && !$self->_node_has_any_tag($_, $deny)
   } @{$self->nodes || []};
+  # Down is unhealthy (operator state) or unreachable (a failed connect, ADR 0036): not eligible,
+  # but counted, so that a model that exists and is down is told from one nobody serves.
+  my @nodes = grep { ($_->{healthy} // 0) && !$self->_unreachable->{$_->{id} // ''} } @matching;
+  my $down_count = @matching - @nodes;
 
   @nodes = sort { ($a->{id} // '') cmp ($b->{id} // '') } @nodes;
   my @weights = map {
@@ -4481,6 +4714,7 @@ sub _route_entry {
     nodes        => \@nodes,
     weights      => \@weights,
     total_weight => $total_weight,
+    down_count   => $down_count,
   };
 
   my $order = $cache->{order} ||= [];
@@ -5720,10 +5954,12 @@ sub filter_hooks_version { 1 }
 
   my $state = $skeid->route_state(model => 'qwen3-32b', tags => ['local']);
   # { model, engine, tags, deny_tags, eligible_count, available_count,
-  #   has_eligible, has_available }
+  #   has_eligible, has_available, down_count, has_down }
 
 How many nodes a selection matches (eligible) and how many of those admission would take now
-(available). No eligible node is a C<503>; eligible but none available is worth waiting for. The
+(available). No eligible node is a C<503>; eligible but none available is worth waiting for.
+C<down_count> is the nodes the selection would match if they were healthy and reachable (ADR
+0036): with none eligible, some down is C<503 node_down>, none down is C<503 model_not_found>. The
 C<route.state> function calls it.
 
 =cut
@@ -5731,7 +5967,8 @@ C<route.state> function calls it.
 sub route_state {
   my ($self, %args) = @_;
   my $engine = $self->normalize_engine_id($args{engine} // '');
-  my $eligible = $self->_eligible_nodes(%args);
+  my $entry = $self->_route_entry(%args);
+  my $eligible = $entry->{nodes};
   my $available = [ grep { $self->_node_can_take($_) } @$eligible ];
 
   return {
@@ -5743,6 +5980,8 @@ sub route_state {
     available_count => scalar(@$available),
     has_eligible   => @$eligible ? 1 : 0,
     has_available  => @$available ? 1 : 0,
+    down_count     => 0 + $entry->{down_count},
+    has_down       => $entry->{down_count} ? 1 : 0,
   };
 }
 
@@ -6196,8 +6435,8 @@ sub registry_snapshot {
   my $all = $skeid->node_metrics;
 
 Volatile per-process counters for operations, never billed: C<node_id>, C<inflight>,
-C<started>, C<ok>, C<error>, C<aborted>, C<rejected>, C<duration_ms_total>, and C<capacity> while a current reading
-exists. With no id, an arrayref with one entry per node. Served by C<GET /skeid/metrics/nodes>.
+C<started>, C<ok>, C<error>, C<aborted>, C<rejected>, C<duration_ms_total>, C<capacity> while a current reading
+exists, and C<unreachable> (C<since>, C<error>) while the node is (L</mark_node_unreachable>). With no id, an arrayref with one entry per node. Served by C<GET /skeid/metrics/nodes>.
 
 =cut
 
@@ -6218,6 +6457,8 @@ sub node_metrics {
       # Present only when a probe has something current to say. A report must not present a
       # measured node and an inferred one as equally known (ADR 0009).
       ($reading ? (capacity => { %$reading }) : ()),
+      # Present only while a connect to the node failed and no probe has reached it (ADR 0036).
+      ($self->_unreachable->{$node_id} ? (unreachable => $self->node_unreachable($node_id)) : ()),
     };
   }
 
@@ -6245,6 +6486,7 @@ function names a required argument.
   nodes.list                                                { nodes }
   nodes.select        tags, deny_tags                       { nodes } (select_nodes)
   nodes.set_health    id, healthy                           { ok }
+  nodes.unreachable   id, error                             { ok, retry_after_s }
   nodes.metrics       id (optional)                         { metrics }
   alias.set           name, alias (or the tiers inline)     { ok }
   policy.set          name, policy (or the spec inline)     { ok }
@@ -6321,6 +6563,12 @@ sub call_function {
   }
   if ($name eq 'policy.for_key') {
     return { policy => $self->policy_for_key($args->{api_key_id}) };
+  }
+  if ($name eq 'nodes.unreachable') {
+    return {
+      ok            => $self->mark_node_unreachable($args->{id}, $args->{error}) ? 1 : 0,
+      retry_after_s => $self->node_down_retry_after_s,
+    };
   }
   if ($name eq 'nodes.set_health') {
     return { ok => $self->set_node_health($args->{id}, $args->{healthy}) ? 1 : 0 };

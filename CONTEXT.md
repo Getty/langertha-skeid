@@ -205,6 +205,15 @@ reported under the fixed **Routing key** `documents`, which a **Policy**'s `mode
 0028).
 _Avoid_: type, role, capability, service.
 
+**Node origin** (`node_kind`):
+A **Node** option saying where the node came from, for the usage event only — not what it serves
+(that is **Node kind**, `kind`). A short label (1–32 of `[A-Za-z0-9._-]`) set in the config, a
+node file or by whatever adds the node; absent means `static`, a node configured directly. Skeid
+gives the values no meaning: a deployment sets its own (e.g. `gpm` for nodes a GPU manager
+publishes, `forward` for another Skeid). Copied unchanged into every usage event that has a node
+(skeid k143).
+_Avoid_: kind (taken by **Node kind**), source (capacity probes use it), type.
+
 **Routing key**:
 The name a request is planned, authorised and reported under, where a chat request has its
 `model`. For the documents routes it is the constant `documents`: a **Policy** lists it in

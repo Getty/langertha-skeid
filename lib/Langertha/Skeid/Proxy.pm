@@ -1851,12 +1851,15 @@ sub _handle_openai_realtime {
         _cancel_upstream($up_tx);
       });
 
-      $c->app->ua->start($up_tx => sub {
+      _start_upstream($c, $up_tx => sub {
         my ($ua, $tx) = @_;
         return if $settled;
         $settled = 1;
         my $duration_ms = _duration_ms($started);
         _observe_capacity($c, $node_id, $tx->res);
+        # A node that could not be reached is skipped until it answers again (ADR 0036); this
+        # route keeps its own 502.
+        _connect_failed($c, $node_id, $tx);
 
         # The node did not take the handshake: HTTP 502 in the client's shape, no socket. A
         # 4xx of the node (its key, its capacity) is Skeid's problem to the client, not theirs.
@@ -2324,6 +2327,9 @@ sub _begin_route_async {
   my $plan = $decision->{tiers} || [];
   my $started = time;
   my $saw_eligible = 0;
+  # Whether a tier matched nodes that are down -- unhealthy or unreachable (ADR 0036): with none
+  # eligible, the model exists and is down, which is not a model nobody serves.
+  my $saw_down = 0;
   my $last_node_id = '';
   my $index = 0;
   my $tier_deadline = 0;
@@ -2386,7 +2392,9 @@ sub _begin_route_async {
       }
     }
 
-    if (!$saw_eligible) {
+    if (!$saw_eligible && $saw_down) {
+      _render_node_down($c, _node_down_message($model), $c->skeid->node_down_retry_after_s);
+    } elsif (!$saw_eligible) {
       _render_error($c, 503, "No healthy node available for model '$model'", 'model_not_found');
     } else {
       my $waited_ms = int((time - $started) * 1000);
@@ -2413,6 +2421,7 @@ sub _begin_route_async {
     );
 
     my $state = $c->skeid->call_function('route.state', \%selector);
+    $saw_down = 1 if ref($state) eq 'HASH' && $state->{has_down};
     return $next_tier->() unless ref($state) eq 'HASH' && $state->{has_eligible};
     $saw_eligible = 1;
 
@@ -2456,6 +2465,12 @@ sub _begin_route_async {
       my $node_id = $route->{id};
       $last_node_id = $node_id if defined $node_id;
       if ($c->skeid->call_function('request.start', { id => $node_id })->{ok}) {
+        # The admitted node's kind, for every usage event of this request (skeid k143). Set on
+        # each admission, so a request planned again away from a filter's node carries the
+        # kind of the node that took it.
+        $c->stash('skeid.node_kind' => $route->{node_kind});
+        # And its connect timeout, for the one upstream call (ADR 0036).
+        $c->stash('skeid.connect_timeout_ms' => $c->skeid->connect_timeout_ms_for($route));
         # A node the filter applies to: the filter decides first, while the slot is held.
         return $ask_filter->($route, $node_id, $tier)
           if $filter && !$filter_deny && $c->skeid->filter_applies($node_id);
@@ -2496,7 +2511,7 @@ sub _begin_route_async {
       $cb->();
       return;
     }
-    ($index, $saw_eligible) = (0, 0);
+    ($index, $saw_eligible, $saw_down) = (0, 0, 0);
     $tier_deadline = time + ((@$plan ? ($plan->[0]{wait_ms} // 0) : 0) / 1000);
     $tick->();
     return;
@@ -2849,7 +2864,7 @@ sub _proxy_openai_json_async {
     $cb->(undef, 1, 499);
   });
 
-  $c->app->ua->start($tx => sub {
+  _start_upstream($c, $tx => sub {
     my ($ua, $done) = @_;
     # The client hung up and its request was closed then; this is the cancelled transaction.
     return if $closed;
@@ -2863,6 +2878,9 @@ sub _proxy_openai_json_async {
     _observe_capacity($c, $node_id, $res);
 
     if (my $err = $done->error) {
+      # Unreachable, or a downstream Skeid saying its own nodes are (ADR 0036).
+      my $down = _node_down($c, $node_id, $done, $done->res->body, $meta);
+      my $err_status = $down ? 503 : ($err->{code} || 502);
       $c->skeid->call_function('request.finish', {
         id => $node_id,
         ok => 0,
@@ -2872,16 +2890,20 @@ sub _proxy_openai_json_async {
       _record_usage_event($c, {
         %$meta,
         node_id       => $node_id,
-        status_code   => ($err->{code} || 502),
+        status_code   => $err_status,
         ok            => 0,
         duration_ms   => $duration_ms,
-        error_type    => 'upstream_error',
+        error_type    => ($down ? 'node_down' : 'upstream_error'),
         error_message => ($err->{message} // 'unknown'),
         metrics       => {},
       });
-      _render_error($c, ($err->{code} || 502),
-        'Upstream error: ' . _upstream_error_message($err, $done->res->body), 'upstream_error');
-      $cb->(undef, 1, ($err->{code} || 502));
+      if ($down) {
+        _render_node_down($c, $down->{message}, $down->{retry_after});
+      } else {
+        _render_error($c, $err_status,
+          'Upstream error: ' . _upstream_error_message($err, $done->res->body), 'upstream_error');
+      }
+      $cb->(undef, 1, $err_status);
       return;
     }
 
@@ -3294,7 +3316,7 @@ sub _proxy_openai_stream {
     _cancel_upstream($tx);
   });
 
-  $c->app->ua->start($tx => sub {
+  _start_upstream($c, $tx => sub {
     my ($ua, $tx_done) = @_;
 
     # The read listener closes over both the upstream transaction and the client controller.
@@ -3308,13 +3330,15 @@ sub _proxy_openai_stream {
 
     # As on the JSON path, an HTTP error is still a response whose capacity headers matter.
     # Observe it before the pre-stream error return; transport failures contribute nothing.
-    _observe_capacity($c, $node_id, $tx_done->res);
+    _observe_capacity($c, $node_id, $tx_done->res, $upstream_error_body);
 
     if (my $err = $tx_done->error) {
       $had_error = 1;
       unless ($headers_sent) {
         my $duration_ms = _duration_ms($started);
-        my $err_status = $err->{code} || 502;
+        # Unreachable, or a downstream Skeid saying its own nodes are (ADR 0036).
+        my $down = _node_down($c, $node_id, $tx_done, $upstream_error_body, $meta);
+        my $err_status = $down ? 503 : ($err->{code} || 502);
         $c->skeid->call_function('request.finish', {
           id => $node_id,
           ok => 0,
@@ -3327,15 +3351,19 @@ sub _proxy_openai_stream {
           status_code   => $err_status,
           ok            => 0,
           duration_ms   => $duration_ms,
-          error_type    => 'upstream_error',
+          error_type    => ($down ? 'node_down' : 'upstream_error'),
           error_message => ($err->{message} // 'unknown'),
           content_bytes => $content_bytes->(),
           $answer_facts->(),
           metrics       => _stream_metrics($c, $meta, $body, _duration_ms($started), $upstream_usage),
           $units->(),
         });
-        _render_error($c, $err_status,
-          'Upstream error: ' . _upstream_error_message($err, $upstream_error_body), 'upstream_error');
+        if ($down) {
+          _render_node_down($c, $down->{message}, $down->{retry_after});
+        } else {
+          _render_error($c, $err_status,
+            'Upstream error: ' . _upstream_error_message($err, $upstream_error_body), 'upstream_error');
+        }
         undef $drain;
         return;
       }
@@ -3503,6 +3531,74 @@ sub _upstream_tx {
 # $openai_type as its type and $openai_code, when given, as its code (OpenAI's own 401 carries
 # invalid_api_key). The face is read off the stash, which the /v1/messages and /api/* bridges
 # set; a controller without one (a unit test's stand-in) is an OpenAI face.
+# The one upstream call of a request, under its node's connect timeout (ADR 0036). Mojo::UserAgent
+# reads connect_timeout when it opens the connection, inside start, so the shared user agent
+# carries the node's value for exactly that call; `local` puts its own back on every way out. A
+# kept-alive connection is reused without a connect.
+sub _start_upstream {
+  my ($c, $tx, $cb) = @_;
+  my $ua = $c->app->ua;
+  my $ms = $c->stash('skeid.connect_timeout_ms');
+  return $ua->start($tx => $cb) unless defined($ms) && $ms > 0;
+  local $ua->{connect_timeout} = $ms / 1000;
+  return $ua->start($tx => $cb);
+}
+
+# Whether an upstream transaction failed before it had a connection: refused, connect timeout,
+# a host not found, a TLS handshake that failed. Such a node is marked unreachable (ADR 0036);
+# anything after a connection existed -- a 5xx, a premature close, an inactivity timeout -- is
+# not about reaching it. Returns the seconds to put in Retry-After, or nothing.
+sub _connect_failed {
+  my ($c, $node_id, $tx) = @_;
+  my $err = $tx->error or return;
+  return if defined($tx->connection) || defined($tx->res->code);
+  my $marked = $c->skeid->call_function('nodes.unreachable', { id => $node_id, error => $err->{message} });
+  $c->app->log->warn("Node '$node_id' is unreachable: " . ($err->{message} // 'unknown error'));
+  return $marked->{retry_after_s} // $c->skeid->node_down_retry_after_s;
+}
+
+# What a failed upstream transaction means for the client (ADR 0036): { message, retry_after }
+# when it is a node_down answer, else nothing. A connect that failed marks the node and is
+# answered for the requested model; a 503 whose OpenAI body is model_unavailable / node_down is
+# a downstream Skeid saying the same, passed on with its own message and Retry-After.
+sub _node_down {
+  my ($c, $node_id, $tx, $body, $meta) = @_;
+  if (defined(my $retry = _connect_failed($c, $node_id, $tx))) {
+    return { message => _node_down_message($meta->{requested_model} // $meta->{model}), retry_after => $retry };
+  }
+  my $e = _node_down_error($tx->res, $body) or return;
+  my $retry = $tx->res->headers->header('Retry-After');
+  return {
+    message     => ((defined($e->{message}) && !ref($e->{message})) ? $e->{message}
+      : _node_down_message($meta->{requested_model} // $meta->{model})),
+    retry_after => ((defined($retry) && $retry =~ /\A[0-9]{1,9}\z/) ? 0 + $retry : $c->skeid->node_down_retry_after_s),
+  };
+}
+
+# The error object of a 503 whose OpenAI body says model_unavailable / node_down, or nothing.
+sub _node_down_error {
+  my ($res, $body) = @_;
+  return unless ($res->code // 0) == 503;
+  $body //= $res->body;
+  my $json = (defined($body) && length($body)) ? eval { decode_json($body) } : undef;
+  my $e = ref($json) eq 'HASH' ? $json->{error} : undef;
+  return unless ref($e) eq 'HASH' && ($e->{type} // '') eq 'model_unavailable' && ($e->{code} // '') eq 'node_down';
+  return $e;
+}
+
+sub _node_down_message {
+  my ($model) = @_;
+  return 'model ' . ($model // '') . ' is unavailable: no reachable node';
+}
+
+# 503 node_down in the client's format (ADR 0036): OpenAI type model_unavailable, code
+# node_down; Ollama and Anthropic their own error shape with the same message.
+sub _render_node_down {
+  my ($c, $message, $retry_after) = @_;
+  $c->res->headers->header('Retry-After' => $retry_after) if defined $retry_after;
+  return _render_error($c, 503, $message, 'model_unavailable', 'node_down');
+}
+
 sub _render_error {
   my ($c, $status, $message, $openai_type, $openai_code) = @_;
   # A refused WebSocket handshake is a plain HTTP answer: the upgrade headers the server
@@ -4137,10 +4233,13 @@ sub _relay_mcp {
 my @CAPACITY_HEADERS = Langertha::Skeid->capacity_header_names;
 
 sub _observe_capacity {
-  my ($c, $node_id, $res) = @_;
+  my ($c, $node_id, $res, $body) = @_;
   return unless defined($node_id) && length($node_id);
   return unless $res;
   my $headers = $res->headers or return;
+  # A downstream Skeid's node_down (ADR 0036): its Retry-After is for the client, not a reading
+  # of this node's capacity -- the node answered at once and will again.
+  return if _node_down_error($res, $body);
 
   my %found;
   for my $name (@CAPACITY_HEADERS) {
@@ -4253,6 +4352,16 @@ sub _correlation_field {
   return (correlation_id => $value);
 }
 
+# The kind of the node that took the request (skeid k143), as the admitted node carries it; an
+# event without a node has none.
+sub _node_kind_field {
+  my ($c, $args) = @_;
+  return () unless defined($args->{node_id}) && length($args->{node_id});
+  my $kind = $c->stash('skeid.node_kind');
+  return () unless defined($kind) && length($kind);
+  return (node_kind => $kind);
+}
+
 sub _record_usage_event {
   my ($c, $args) = @_;
   $args ||= {};
@@ -4305,6 +4414,7 @@ sub _record_usage_event {
       (defined($args->{routed_model}) ? (routed_model => $args->{routed_model}) : ()),
       (defined($args->{ttft_ms}) ? (ttft_ms => 0 + $args->{ttft_ms}) : ()),
       _correlation_field($c),
+      _node_kind_field($c, $args),
       # What the filter reported, allowlisted again by usage.record (skeid k118, ADR 0035).
       (ref($args->{filter_usage}) eq 'HASH' && %{$args->{filter_usage}}
         ? (filter_usage => $args->{filter_usage}) : ()),
