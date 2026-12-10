@@ -1,6 +1,9 @@
 Revision history for Langertha-Skeid
 
 {{$NEXT}}
+    - A filter that fails with a Langertha::Error is reported in the
+      filter_unavailable refusal with the error's text instead of
+      "rejected".
     - skeid keyid, capabilities, usage and usage-purge no longer load
       Langertha::Skeid::Proxy and start in about half the CPU time; serve
       and pack load it as before.

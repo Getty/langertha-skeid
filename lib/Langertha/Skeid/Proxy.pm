@@ -2579,6 +2579,9 @@ sub _begin_route_async {
     }, sub {
       my ($err) = @_;
       return unless $tick && defined $filter_slot;
+      # Langertha core throws Langertha::Error objects that stringify to the failure's text
+      # (skeid k153): such an object counts as that text. Core is not required for the check.
+      $err = "$err" if blessed($err) && $err->isa('Langertha::Error');
       $refuse->(503, 'filter_unavailable', 'The filter is not available; request refused',
         (defined($err) && !ref($err) && length($err) <= 200 ? $err : 'rejected'));
       return;
