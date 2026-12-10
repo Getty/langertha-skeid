@@ -1,0 +1,27 @@
+---
+claimed_at: 2026-12-10T04:55:34Z
+claimed_by: test-writer
+class: standard
+completed: 2026-12-10T04:55:34Z
+created: 2026-12-01T05:44:38Z
+id: 151
+priority: low
+started: 2026-12-10T04:03:08Z
+status: done
+tags:
+- cleanup
+- tests
+title: 'Tests: move the seven tests with their own settle/run_until/wait_until onto
+  Test::Skeid::Util or rename them'
+updated: 2026-12-10T04:55:34Z
+---
+
+After k149: t/61 run_until, t/62 settle($cond) (other semantics), t/63 settle, t/66 run_until, t/67 settle, t/82 run_until, t/90-customer-source-postgresql wait_until (returns the elapsed time) still define their own; post_json wrappers in t/34, 37, 42, 53, 55 and settle over wait_until in t/84 bind user agent and port; related: wait_for (t/72), spin (t/57), settle_loop (t/50, t/61). Read before swapping: t/62, t/66, t/82, t/90 change behaviour if replaced blindly. Also name Test::Skeid::Util in .claude/agents/skeid-proxy-test-writer.md. CLAUDE.md already says older tests keep their own.
+
+Eighth case: t/101-dispatch-hooks.t (Frank, k111) carries its own run_until; move it too.
+
+2026-12-10 04:11 Done (test-writer). Moved onto Test::Skeid::Util: t/61 and t/101 run_until (identical, only default max 2 -> 3 s, bounds failing runs only); t/62 settle($cond) -> run_until($cond, 1.5) (same: wait for the condition, 1.5 s guard); t/63 settle (fixed 0.1 s) -> settle(0.1) at its two call sites; t/67 settle (0.05) -> Util settle default; t/66 and t/82 run_until($cond,$s) -> Util run_until (callers all pass 5 s; Util returns early if already true and returns 1 instead of $cond value, callers use ok()). Renamed, not moved: t/90-customer-source-postgresql wait_until -> wait_elapsed (returns seconds taken or undef, callers use the number). That file skips without SKEID_TEST_PG_DSN/USER/PASS, so only perl -c syntax OK there, not run. Left alone: post_json wrappers (t/34,37,42,53,55), t/84 settle, wait_for t/72, spin t/57, settle_loop t/50 and t/61 (next_tick based, different), run_for. Agent file .claude/agents/skeid-proxy-test-writer.md now names Test::Skeid::Util. k149 paired-helper invariant untouched.
+
+2026-12-10 04:17 Full prove -lr t/ green: Files=126 Tests=6790 PASS. Skips listed in the earlier note and in the report.
+
+Committed in dbd9c0e
