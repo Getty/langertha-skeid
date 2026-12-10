@@ -1,0 +1,15 @@
+---
+class: standard
+created: 2026-12-10T04:26:25Z
+id: 154
+priority: low
+status: backlog
+tags:
+- tests
+- flaky
+title: 't/106-raw-body-strings.t: wall-clock time box (< 2 s) flakes under prove -j4
+  load'
+updated: 2026-12-10T04:26:25Z
+---
+
+Seen 2026-12-10 in prove -lr -j4 t/ on the shared box: test 50 "deep nesting ending in an unterminated string: and that finishes too" took 3.09 s against cmp_ok < 2. Alone it passes (3 runs). The assertion guards against pathological backtracking; a wall-clock bound under parallel load is not a stable proxy for that. Options: CPU time (times) instead of wall clock, a larger bound, or a step counter in the scanner. Not caused by any change in that run.
