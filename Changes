@@ -1,6 +1,9 @@
 Revision history for Langertha-Skeid
 
 {{$NEXT}}
+    - skeid keyid, capabilities, usage and usage-purge no longer load
+      Langertha::Skeid::Proxy and start in about half the CPU time; serve
+      and pack load it as before.
     - Requires Langertha 0.506. The code for a core without the manifest or
       the pricing cache rates is gone: the manifest route answers 404 only
       when the manifest is disabled, and pricing cache rates are always

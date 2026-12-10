@@ -24,7 +24,6 @@ use Mojo::Server::Daemon;
 use Mojo::Server::Prefork;
 use JSON::MaybeXS;
 use Langertha::Skeid;
-use Langertha::Skeid::Proxy;
 
 my $cmd = 'serve';
 if (@ARGV && defined($ARGV[0]) && $ARGV[0] !~ /^-/) {
@@ -334,6 +333,11 @@ sub _config_file {
 # ends the program like a missing config: the operator asked for that class.
 sub _skeid_class {
   my (%args) = @_;
+  # Proxy is loaded here, not at the top: serve and pack come through here before anything else
+  # of theirs touches it, and keyid, usage, usage-purge and capabilities never need it -- it pulls
+  # in the Langertha engines, most of the start-up cost of a command that only prints (skeid k150).
+  # Outside the eval: a Proxy that fails to load is a broken install, not a wrong --class.
+  require Langertha::Skeid::Proxy;
   my $class = eval { Langertha::Skeid::Proxy->skeid_class(%args) };
   return $class if $class;
   (my $err = $@) =~ s/ at \S+ line \d+\.?\n?\z//;
