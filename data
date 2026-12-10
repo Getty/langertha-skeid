@@ -1,0 +1,25 @@
+---
+claimed_at: 2026-12-10T04:55:16Z
+claimed_by: test-writer
+class: standard
+completed: 2026-12-10T04:55:16Z
+created: 2026-11-26T18:43:30Z
+id: 144
+priority: low
+started: 2026-12-10T04:02:59Z
+status: done
+tags:
+- test
+- openai
+title: 'Regressionstest: unbekannte Chat-Felder (z.B. chat_template_kwargs) erreichen
+  den Knoten'
+updated: 2026-12-10T04:55:16Z
+---
+
+Von Langertha k385. Code-Lesung: _handle_openai_chat ersetzt nur model und reicht den Rest durch, additionalProperties ist erlaubt; es fehlt ein Test, der ein unbekanntes Top-Level-Feld im Upstream-Body prueft (JSON und Stream). Zu klaeren: (a) Regressionstest, (b) fasst ein aktiver Request-Filter Top-Level-Felder je an, (c) Messlauf durch Skeid gegen einen echten Knoten (tensorfold). Ob chat_template_kwargs wirkt, haengt zusaetzlich vom Modell/Chat-Template ab.
+
+2026-12-10 04:04 Done (test-writer): t/107-chat-unknown-fields.t. chat_template_kwargs plus a second unknown field (x_vendor_flag) reach the node on /v1/chat/completions, JSON and stream: value deep-equal (false stays JSON false) and spelled as the client sent it; model still the served model; no slot held after. (b) Answer: no. Filter->extract reads only messages[].content (string or text parts), a fixed MESSAGE_TEXT field list and tool_calls[].function.arguments (embeddings: input); set_texts/substitute write only at those paths; Proxy _filter_route/_filtered touch nothing else. Asserted: with Test::Skeid::Filter replacing a message text, the filter was handed only $.messages[0].content and chat_template_kwargs reached the node unchanged, JSON and stream. (c) not done: a measurement run against a real node is out of scope for the test-writer.
+
+2026-12-10 04:04 t/107-chat-unknown-fields.t passes (prove -l, 2 subtests, no skips); (b) answered above
+
+Committed in 8509192
