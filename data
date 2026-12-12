@@ -1,0 +1,32 @@
+---
+claimed_at: 2026-12-12T20:46:15Z
+claimed_by: skeid-k142
+class: standard
+created: 2026-11-26T11:35:28Z
+id: 142
+priority: medium
+started: 2026-12-10T05:00:07Z
+status: in-progress
+tags:
+- routing
+- errors
+title: Clear 'node unavailable' error when no node for a model is reachable (fast
+  fail, per-format body)
+updated: 2026-12-12T20:46:15Z
+---
+
+When every node that serves a requested model is down (connection refused, unreachable host, failed health probe), Skeid should answer at once with a clear, documented error instead of a slow timeout or a bare 5xx.
+Proposal (needs an ADR):
+- HTTP 503 with Retry-After.
+- Body per API format: OpenAI-style {"error":{"type":"model_unavailable","code":"node_down","message":"model <m> is unavailable: no reachable node"}}; Ollama-style {"error":"model <m> is unavailable: no reachable node"}; Anthropic-style error object analogous.
+- Node health: a short connect timeout (configurable per node, e.g. connect_timeout_ms) separate from the request/upstream timeout, so a dead node is detected in milliseconds, plus a light health probe that marks a node unhealthy until it answers again.
+- Chained Skeids: a 503 from an upstream Skeid node with this body is passed through unchanged (no retry storm across layers).
+Downstream users want to show "unavailable" to callers and alert on it; nothing should fail over automatically to another site.
+
+2026-11-26 11:38 Required node field: connect_timeout_ms (positive integer, applied to the upstream connect of that node only; absent = today's fixed 10 s from Proxy build_app). Optionally a global default routing.connect_timeout_ms / SKEID_UPSTREAM_CONNECT_TIMEOUT_MS. Must stay separate from SKEID_UPSTREAM_TIMEOUT (request/inactivity), which has to stay long for slow first tokens. A refused or timed-out connect should count toward the fast 503 described above. Note: add_node currently drops unknown node fields silently.
+
+2026-12-10 maintainer: build it as the card proposes (ADR proposed + implementation).
+
+2026-12-10 06:31 2026-12-10: All work (k143 done, k142 unfinished) is committed as WIP 2d4c571 on branch wip-k142-k143, pushed; main is not touched and stays green. Continue from that branch. Red: prove -lr -j4 t/ 24 tests in 9 files - 503 node_down instead of 502 still expected by t/38, 56, 68, 69, 70, 88, 98 (update the tests; decide whether relayed routes get 503 too); t/13 real regression (a request waiting for capacity never gets a node); t/111 chained-Skeid pass-through unfinished (2 tests). The worker session ended mid-card.
+
+2026-12-10 06:33 2026-12-10: the WIP commit is now on main as 932f9a8 (pushed, maintainer's call); branch wip-k142-k143 deleted. main is red until k142 is finished (see the previous note).
