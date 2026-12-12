@@ -13,7 +13,9 @@ plane and `Proxy.pm` calls into most of it — read the callers before adding be
 
 ## Agent team
 
-The lane table lives in `CLAUDE.md`. Questions about what providers or Langertha core accept
+The lane table lives in `CLAUDE.md`; `OWNERS` is the authoritative write map: before
+assigning and before review, look up every touched path in it, and an unknown owner is fixed
+in `OWNERS` first. Questions about what providers or Langertha core accept
 (engines, `chat_f`, `supports`, tools/MCP) go to `langertha-llm-advisor`, the shared read-only
 advisor from skilletor source `langertha` — it advises, changes nothing; installed copies are
 skilletor's, not edited here. Family facts (core owns formats, the core board, pins, release

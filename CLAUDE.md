@@ -30,6 +30,8 @@ principle is a shared house rule (bundle `getty-cpan-dist@getty`), the lane is i
 | Commits, `Changes`, card → done, pre-release audit | `skeid-release-manager` |
 | Read-only advice on what LLM providers and Langertha core accept (engines, `chat_f`, `supports`, tools/MCP) before a plan or ADR; changes nothing | `langertha-llm-advisor` (shared agent from skilletor source `langertha`) |
 
+`OWNERS` is the write map: one write owner per tracked path, looked up before assigning and before review.
+
 Work that touches Langertha core or a sibling repo (dependency direction, a card on the core board, pins, release order): skill `langertha-coordination`; it is not restated here.
 
 The agents carry their skills via `skills:` (see `.claude/agents/`); the main agent
