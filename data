@@ -1,0 +1,30 @@
+---
+class: standard
+completed: 2026-12-12T01:38:42Z
+created: 2026-12-12T01:23:29Z
+id: 157
+priority: medium
+started: 2026-12-12T01:35:25Z
+status: done
+tags:
+- agents
+- ack
+title: 'Team: clear the remaining ack-team warnings (leaf, guard, ack)'
+updated: 2026-12-12T01:38:48Z
+---
+
+Found while working k156: after OWNERS, `ack-team check` (installed agent-construction-kit) still warns on three lines. Requested by the hub session as a second k156 step; not done there because it changes permission config, which needs the maintainer's word.
+
+- leaf: skeid-proxy-test-writer and skeid-release-manager get `disallowedTools: Agent` (merge with an existing disallowedTools line).
+- guard: `.claude/settings.json` gets a top-level `permissions` block. deny: Read(.env), Read(.env.*), Read(!.env.example), Read(*.pem), Read(*.key), Read(~/.ssh/**), Read(~/.aws/**), Read(~/.netrc), Read(~/.npmrc). ask: Bash(rm -*), Bash(/bin/rm *), Bash(bash -c *), Bash(sh -c *), Bash(find * -delete*), Bash(git push *), Bash(git * push *), Bash(git reset --hard*), Bash(git clean *), Bash(sudo *), Bash(sh), Bash(bash). Keep everything else in the file.
+- ack: `.ack.md` (owner main in OWNERS) with the setup decisions, short, English: the agents and why this cut, the family (core is the family source; langertha-coordination and the shared langertha-llm-advisor come from it), CPAN dist, skilletor target claude only. No keys, no home paths.
+
+Done when: ack-team check shows no warn or missing line, every tracked file is owned, fleet-housecheck 0 errors. One commit through the release-manager, not pushed.
+
+The maintainer approved the permission changes (guard, leaf) on 2026-12-12; go.
+
+2026-12-12 01:36 Done in 54915b3 (branch worktree-k157-ack-team, not pushed): disallowedTools Agent on test-writer + release-manager, permissions deny/ask block in settings.json, .ack.md, OWNERS entry. ack-team check: no warn/missing; fleet-housecheck: 0 errors (1 hint: skeid-core 90 lines).
+
+ready for review, commit 54915b3
+
+Reviewed by the hub with the installed kit: ack-team check without a warn or missing line, every tracked file owned, fleet-housecheck 0 errors. Pushed 54915b3.
