@@ -40,3 +40,4 @@ share/	skeid-worker
 t/	skeid-proxy-test-writer
 xt/	skeid-proxy-test-writer
 xt/live/	skeid-relay-worker
+.ack.md	main

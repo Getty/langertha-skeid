@@ -11,6 +11,7 @@ skills:
   - perl-mojo
   - kanban-issues-karr-ticket
   - langertha-coordination
+disallowedTools: Agent
 ---
 
 You are the skeid-proxy-test-writer.

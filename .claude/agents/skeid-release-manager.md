@@ -9,6 +9,7 @@ skills:
   - perl-release-dist-ini
   - getty-perl-core
   - kanban-issues-karr-ticket
+disallowedTools: Agent
 ---
 
 You are the skeid-release-manager for **Langertha::Skeid**.
