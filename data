@@ -1,0 +1,25 @@
+---
+class: standard
+created: 2026-12-10T10:35:24Z
+id: 155
+priority: medium
+started: 2026-12-12T22:12:17Z
+status: backlog
+tags:
+- performance
+- streaming
+- core-0.600
+title: 'Protocol/Ollama/Stream: assemble tool-call deltas through Langertha::Stream::Aggregate,
+  stop loading Engine::OpenAIBase (core k440)'
+updated: 2026-12-13T00:40:48Z
+---
+
+Core (langertha board k447 step 2 / k440, 2026-12-10) ships `Langertha::Stream::Aggregate` in the release after 0.506: `Langertha::Stream::Aggregate->openai_tool_call_deltas(\%state, $delta_tool_calls, $finish_reason)` assembles Chat-Completions tool-call fragments into `Langertha::ToolCall` objects without an engine. Loading it costs 126 modules / ~0.18 s (all of it Moose through `Langertha::ToolCall`, which skeid loads anyway) against 417 modules / ~1.28 s for `Langertha::Engine::OpenAIBase`, which `lib/Langertha/Skeid/Protocol/Ollama/Stream.pm` loads today only for `parse_stream_chunk`.
+
+To do here:
+- Replace `use Langertha::Engine::OpenAIBase` with `use Langertha::Stream::Aggregate`; in `_tool_calls_from_chunk` call `openai_tool_call_deltas($self->{tool_stream_state}, $fragments, $choice->{finish_reason})`; drop `_openai_stream_parser`.
+- The state must be a HashRef (the function croaks otherwise); same keys as before.
+- ERRORS: `parse_stream_chunk` croaked on a choice-level `error` object and on `finish_reason => "error"`, and the `eval` around it (~line 112) turned that into `error_event`. The new function does NOT look for errors: any non-empty `finish_reason`, `"error"` included, delivers the pending calls. Check `choices[0]{error}` and `finish_reason eq "error"` BEFORE calling, and keep the error event.
+- FINAL: compute "final" yourself as `length($finish_reason // "")` for the `tool_call_pending` / discard logic (~lines 120-124); the returned list is empty until then.
+- Pin: `requires "Langertha"` goes to the core version that ships the module (0.507 in the tree, released as 0.600 per the maintainer); core is released first.
+- Test: the existing Ollama stream tool-call tests must pass unchanged; add one for the error finish and one asserting `Langertha::Engine::OpenAIBase` is not loaded after `use Langertha::Skeid::Protocol::Ollama::Stream` (fresh process, %INC).
